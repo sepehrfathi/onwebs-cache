@@ -19,6 +19,23 @@
 - Upgrade routine (runs once per version): migrates the old default cookie list and queue, rewrites `.htaccess` and the cache-folder rules.
 - Self-contained logic tests: `php tests/run-tests.php`.
 
+### Fixed (review of the nginx / stale / preload work)
+- A page purged again while only its stale copy existed was not rebuilt immediately; builds discarded by a newer purge are now rebuilt right after the request.
+- A purge landing between the purge check and the final rename of a build could leave pre-purge HTML marked as fresh; the check runs again after the rename. Builds of `/page/N/` folders that did not exist yet also honour the listing's purge.
+- Unpublished, trashed, deleted or renamed posts/products: the page at the old URL is deleted (it used to stay cached, or be served stale for minutes). Rebuilds that get 404/410/301/308 from WordPress delete the cached copies.
+- Pages requested with tracking parameters are served from cache but no longer stored (WordPress copies the query string into pagination links and the ordering form). Requests with `woocommerce_recently_viewed` are no longer stored.
+- Listings a product was removed from are purged (`set_object_terms`), and product pages that list it as an upsell.
+- Automatic purge-alls (updates, plugin activation, WooCommerce/theme settings, Elementor) keep pages as stale copies; the button keeps the old behaviour.
+- Stale registry: autoload off, one write per purge-all, updates under the queue lock with a fresh read; the shutdown sweep only runs while a flag file exists.
+- Queue: no read-modify-write without the lock (retried, then deferred to shutdown); the preloader claims one entry at a time and puts it back after a fatal error.
+- Preload pacing: purged pagination is not held back by visitors; never-cached/refresh pages get one build per run even on a busy shop; purged pages are paced after the first *Pages rebuilt immediately* of a run.
+- Cache folder ownership: folders and markers created by WP-CLI as root are handed to the cache folder's owner; `status` and the settings page report an unwritable cache folder; the preloader counts "built but not stored".
+- `.htaccess`: the `.html.gz` rule sets `Content-Encoding: gzip` in the root block too (does not rely on the cache folder's own `.htaccess`).
+- Without `fastcgi_finish_request` the fire-and-forget rebuilds delay the response by at most 2 x 0.1 s.
+- nginx variables carry a per-site suffix, so several sites can share one nginx.
+- WP Rocket import: reject URIs decoded and anchored like WP Rocket; lifespan only with `--with-lifespan`; separate mobile cache only when WP Rocket cached mobile with separate files; `--query-strings-as-ignored`; excluded pages purged after import; nginx reminder. `exclude_paths` / `exclude_regex` are decoded on save.
+- Sitemaps: child sitemaps on other hosts are skipped and the whole read has a time budget.
+
 ### Changed
 - One source of truth for cookies, URIs, parameters and mobile detection (`OnWebs_Cache_Rules`), used by PHP, `.htaccess` and nginx.
 - `.htaccess` rules: GET and HEAD, rebuild-header check, built-in URI exclusions, `.gz` and stale rules.

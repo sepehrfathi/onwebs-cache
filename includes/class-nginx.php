@@ -29,46 +29,67 @@ final class OnWebs_Cache_Nginx {
 	}
 
 	/**
+	 * Per-site suffix of the nginx variables, so several sites with the plugin can share one nginx.
+	 *
+	 * @return string e.g. "_3f9a1c".
+	 */
+	public static function suffix() {
+		$host = strtolower( (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST ) );
+		return '_' . substr( md5( $host ), 0, 6 );
+	}
+
+	/**
+	 * Name of one nginx variable of this site.
+	 *
+	 * @param string $name Short name (m, a, c, u, r, ok, key, cc, dev, status).
+	 * @return string With the "$".
+	 */
+	public static function v( $name ) {
+		return '$owc_' . $name . self::suffix();
+	}
+
+	/**
 	 * The http {} part.
 	 *
 	 * @param bool $strict_args Serve from cache only when there is no query string at all.
 	 * @return string
 	 */
 	public static function http_part( $strict_args = false ) {
-		$l   = array();
-		$l[] = '# ===== OnWebs Cache ' . ONWEBS_CACHE_VERSION . ' - put in http {} (once) =====';
-		$l[] = 'map $request_method $owc_m { default 0; GET 1; HEAD 1; }';
-		$l[] = 'map $args $owc_a {';
-		$l[] = '    default 0;';
-		$l[] = '    "" 1;';
+		$host = (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST );
+		$l    = array();
+		$l[]  = '# ===== OnWebs Cache ' . ONWEBS_CACHE_VERSION . ' - put in http {} (once per site; ' . $host . ') =====';
+		$l[]  = 'map $request_method ' . self::v( 'm' ) . ' { default 0; GET 1; HEAD 1; }';
+		$l[]  = 'map $args ' . self::v( 'a' ) . ' {';
+		$l[]  = '    default 0;';
+		$l[]  = '    "" 1;';
 		$args = OnWebs_Cache_Rules::args_pattern();
 		if ( ! $strict_args && '' !== $args ) {
 			$l[] = '    ' . self::str( '~*' . $args ) . ' 1;';
 		}
 		$l[]     = '}';
 		$cookies = OnWebs_Cache_Rules::cookie_pattern();
-		$l[]     = 'map $http_cookie $owc_c {';
+		$l[]     = 'map $http_cookie ' . self::v( 'c' ) . ' {';
 		$l[]     = '    default 1;';
 		if ( '' !== $cookies ) {
 			$l[] = '    ' . self::str( '~*' . $cookies ) . ' 0;';
 		}
 		$l[] = '}';
-		$l[] = 'map $uri $owc_u {';
+		$l[] = 'map $uri ' . self::v( 'u' ) . ' {';
 		$l[] = '    default 0;';
 		foreach ( OnWebs_Cache_Rules::excluded_uri_regexes() as $re ) {
 			$l[] = '    ' . self::str( '~*' . $re ) . ' 0;';
 		}
 		$l[] = '    "~/$" 1;';
 		$l[] = '}';
-		$l[] = 'map $http_x_onwebs_cache_rebuild $owc_r { default 0; "" 1; }';
-		$l[] = 'map "$owc_m$owc_a$owc_c$owc_u$owc_r" $owc_ok { default 0; "11111" 1; }';
+		$l[] = 'map $http_x_onwebs_cache_rebuild ' . self::v( 'r' ) . ' { default 0; "" 1; }';
+		$l[] = 'map "' . self::v( 'm' ) . self::v( 'a' ) . self::v( 'c' ) . self::v( 'u' ) . self::v( 'r' ) . '" ' . self::v( 'ok' ) . ' { default 0; "11111" 1; }';
 		if ( OnWebs_Cache_Config::get( 'mobile_separate' ) ) {
-			$l[] = 'map $http_user_agent $owc_dev { default ""; ' . self::str( '~*(' . OnWebs_Cache_Rules::mobile_regex() . ')' ) . ' "-mobile"; }';
-			$l[] = 'map $owc_ok $owc_key { default ""; 1 "$host${uri}index$owc_dev"; }';
+			$l[] = 'map $http_user_agent ' . self::v( 'dev' ) . ' { default ""; ' . self::str( '~*(' . OnWebs_Cache_Rules::mobile_regex() . ')' ) . ' "-mobile"; }';
+			$l[] = 'map ' . self::v( 'ok' ) . ' ' . self::v( 'key' ) . ' { default ""; 1 "$host${uri}index${owc_dev' . self::suffix() . '}"; }';
 		} else {
-			$l[] = 'map $owc_ok $owc_key { default ""; 1 "$host${uri}index"; }';
+			$l[] = 'map ' . self::v( 'ok' ) . ' ' . self::v( 'key' ) . ' { default ""; 1 "$host${uri}index"; }';
 		}
-		$l[] = 'map $owc_status $owc_cc { default ""; HIT "no-cache, must-revalidate, max-age=0"; STALE "no-cache, must-revalidate, max-age=0"; }';
+		$l[] = 'map ' . self::v( 'status' ) . ' ' . self::v( 'cc' ) . ' { default ""; HIT "no-cache, must-revalidate, max-age=0"; STALE "no-cache, must-revalidate, max-age=0"; }';
 		return implode( "\n", $l ) . "\n";
 	}
 
@@ -86,20 +107,22 @@ final class OnWebs_Cache_Nginx {
 		$l[]              = '# Replaces your existing "location / { try_files ... }" block. add_header inside a location';
 		$l[]              = '# stops server-level add_header lines (HSTS, security headers) being inherited there:';
 		$l[]              = '# copy them into this location too. Remove any WP Rocket (rocket-nginx) include.';
-		$l[]              = 'set $owc_status "";';
+		$key              = '${owc_key' . self::suffix() . '}';
+		$st               = self::v( 'status' );
+		$l[]              = 'set ' . $st . ' "";';
 		if ( $stale ) {
-			$l[] = 'if (-f ' . self::str( $fs . '/${owc_key}-stale.html' ) . ') { set $owc_status STALE; }';
+			$l[] = 'if (-f ' . self::str( $fs . '/' . $key . '-stale.html' ) . ') { set ' . $st . ' STALE; }';
 		}
-		$l[] = 'if (-f ' . self::str( $fs . '/${owc_key}.html' ) . ') { set $owc_status HIT; }';
+		$l[] = 'if (-f ' . self::str( $fs . '/' . $key . '.html' ) . ') { set ' . $st . ' HIT; }';
 		$l[] = 'location / {';
 		$l[] = '    gzip_static on;';
 		$l[] = '    gzip_vary on;';
 		$l[] = '    charset utf-8;';
-		$l[] = '    add_header X-OnWebs-Cache $owc_status always;';
-		$l[] = '    add_header Cache-Control $owc_cc always;';
-		$try = 'try_files ' . $url . '/${owc_key}.html';
+		$l[] = '    add_header X-OnWebs-Cache ' . $st . ' always;';
+		$l[] = '    add_header Cache-Control ' . self::v( 'cc' ) . ' always;';
+		$try = 'try_files ' . $url . '/' . $key . '.html';
 		if ( $stale ) {
-			$try .= ' ' . $url . '/${owc_key}-stale.html';
+			$try .= ' ' . $url . '/' . $key . '-stale.html';
 		}
 		$l[] = '    ' . $try . ' $uri $uri/ /index.php?$args;';
 		$l[] = '}';

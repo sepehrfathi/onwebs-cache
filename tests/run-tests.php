@@ -36,6 +36,10 @@ function get_option( $name, $default = false ) {
 	return array_key_exists( $name, $GLOBALS['__options'] ) ? $GLOBALS['__options'][ $name ] : $default;
 }
 function update_option( $name, $value, $autoload = null ) {
+	if ( 'onwebs_cache_stale_index' === $name ) {
+		$GLOBALS['__writes'] = isset( $GLOBALS['__writes'] ) ? $GLOBALS['__writes'] + 1 : 1;
+		$GLOBALS['__autoload'][ $name ] = $autoload;
+	}
 	$GLOBALS['__options'][ $name ] = $value;
 	return true;
 }
@@ -194,7 +198,8 @@ eq( $r( server( '/product/x/' ), array( 'pref_digits_xyz' ) ), 'cookie', 'digits
 eq( OnWebs_Cache_Rules::bypass_cookie_present( array( 'theme' ) ), false, 'cookie values are not checked in PHP' );
 eq( $r( server( '/product/x/', array( 'REQUEST_METHOD' => 'POST' ) ), array() ), 'method', 'POST not stored' );
 eq( $r( server( '/product/x/', array( 'REQUEST_METHOD' => 'HEAD' ) ), array() ), 'method', 'HEAD not stored' );
-eq( $r( server( '/product/x/?utm_source=a&gclid=b' ), array() ), '', 'tracking params ignored' );
+eq( $r( server( '/product/x/?utm_source=a&gclid=b' ), array() ), OnWebs_Cache_Cache::TRACKING_REASON, 'tracking params: served, never stored' );
+eq( $r( server( '/product/x/' ), array( 'woocommerce_recently_viewed' ) ), OnWebs_Cache_Cache::PERSONAL_REASON, 'recently viewed cookie: served, never stored' );
 eq( $r( server( '/product/x/?wd=1' ), array() ), 'query string', '?wd= stays uncached' );
 eq( $r( server( '/product/x/?utm_source=a&color=red' ), array() ), 'query string', 'mixed params not cached' );
 eq( $r( server( '/product/x' ), array() ), 'no trailing slash', 'no trailing slash' );
@@ -281,11 +286,40 @@ ok( isset( OnWebs_Cache_Stale::registry()[ OnWebs_Cache_Storage::rel( $dir ) ] )
 // A build that started before the purge must not be stored.
 ok( ! OnWebs_Cache_Storage::write( $dir, $html . 'OLD', $t_before ), 'pre-purge build discarded' );
 ok( ! is_file( $dir . '/index.html' ), 'nothing stored by stale build' );
-eq( array_keys( OnWebs_Cache_Queue::read( 0 ) ), array( $url ), 'discarded build re-queued at P0' );
+ok( in_array( $url, OnWebs_Cache_Rebuild::pending_now(), true ), 'discarded build scheduled for an immediate rebuild' );
+// Purged again while only the stale copy exists: still counts as cached (urgent rebuild).
+eq( OnWebs_Cache_Storage::purge_url( $url ), array( $url ), 'second purge with only a stale copy still affects the url' );
+ok( is_file( $dir . '/index-stale.html' ), 'stale copy kept on second purge' );
+usleep( 2000 );
 // A build that started after the purge replaces the stale copy.
 ok( OnWebs_Cache_Storage::write( $dir, $html, microtime( true ) ), 'post-purge build stored' );
 ok( is_file( $dir . '/index.html' ) && ! is_file( $dir . '/index-stale.html' ) && ! is_file( $dir . '/index-stale.html.gz' ), 'stale removed after rebuild' );
 ok( ! isset( OnWebs_Cache_Stale::registry()[ OnWebs_Cache_Storage::rel( $dir ) ] ), 'stale unregistered' );
+
+// A purge of a listing also covers /page/N/ folders that did not exist yet (race guard).
+$lst   = OnWebs_Cache_Storage::dir_for_url( 'https://boomshopp.com/product-category/race/' );
+$t_pre = microtime( true );
+usleep( 2000 );
+OnWebs_Cache_Storage::purge_url( 'https://boomshopp.com/product-category/race/', 'pages' );
+ok( ! OnWebs_Cache_Storage::write( $lst . '/page/3', $html, $t_pre ), 'new /page/N/ build older than the listing purge discarded' );
+ok( OnWebs_Cache_Storage::write( $lst . '/page/3', $html, microtime( true ) ), 'new /page/N/ build after the purge stored' );
+
+// Gone pages: deleted, no stale copy, no marker folder for uncached URLs.
+$gone_url = 'https://boomshopp.com/product/gone/';
+$gdir     = OnWebs_Cache_Storage::dir_for_url( $gone_url );
+OnWebs_Cache_Storage::write( $gdir, $html );
+eq( OnWebs_Cache_Storage::purge_url( $gone_url, 'page', false ), array( $gone_url ), 'gone purge reports the url' );
+ok( ! is_file( $gdir . '/index.html' ) && ! is_file( $gdir . '/index-stale.html' ), 'gone purge deletes without stale copy' );
+OnWebs_Cache_Storage::purge_url( 'https://boomshopp.com/product/x__trashed/', 'page', false );
+ok( ! is_dir( OnWebs_Cache_Storage::dir_for_url( 'https://boomshopp.com/product/x__trashed/' ) ), 'gone purge creates no junk folder' );
+OnWebs_Cache_Storage::write( $gdir, $html );
+OnWebs_Cache_Storage::purge_url( $gone_url );
+ok( OnWebs_Cache_Storage::delete_url( $gone_url ) && ! OnWebs_Cache_Storage::has_stale( $gdir ), 'delete_url removes the stale copy too' );
+ok( OnWebs_Cache_Rebuild::is_gone( array( 'code' => 404, 'headers' => array( 'x-onwebs-cache' => 'BYPASS (page type)' ) ) ), '404 from WordPress is gone' );
+ok( ! OnWebs_Cache_Rebuild::is_gone( array( 'code' => 404, 'headers' => array( 'x-onwebs-cache' => '' ) ) ), '404 from elsewhere is not gone' );
+ok( OnWebs_Cache_Rebuild::is_gone( array( 'code' => 301, 'headers' => array( 'x-redirect-by' => 'WordPress' ) ) ), 'WordPress 301 is gone' );
+ok( ! OnWebs_Cache_Rebuild::is_gone( array( 'code' => 302, 'headers' => array( 'x-redirect-by' => 'WordPress' ) ) ), '302 is not gone' );
+ok( ! OnWebs_Cache_Rebuild::is_gone( array( 'code' => 500, 'headers' => array() ) ), '500 is not gone' );
 
 // Pagination mode only touches /page/N/.
 $cat  = 'https://boomshopp.com/product-category/shoes/';
@@ -306,7 +340,7 @@ settings( array() );
 
 // Stats.
 $s = OnWebs_Cache_Storage::stats();
-eq( array( $s['pages'], $s['stale'] ), array( 1, 2 ), 'stats pages/stale' );
+eq( array( $s['pages'], $s['stale'] ), array( 2, 2 ), 'stats pages/stale' );
 
 // ================================================================ 4. Stale max-age cleanup.
 $old_rel = OnWebs_Cache_Storage::rel( $cdir );
@@ -325,6 +359,19 @@ $GLOBALS['__filters']['onwebs_cache_stale_max_age'] = function () {
 eq( OnWebs_Cache_Stale::max_age(), 10, 'max age floor is 10 s' );
 unset( $GLOBALS['__filters']['onwebs_cache_stale_max_age'] );
 eq( OnWebs_Cache_Stale::max_age(), 600, 'default max age 10 minutes' );
+
+// Stale purge-all registers every folder with one write and sets the flag file.
+$GLOBALS['__writes'] = 0;
+OnWebs_Cache_Stale::clear();
+OnWebs_Cache_Storage::write( $cdir, $html );
+OnWebs_Cache_Storage::write( $cdir . '/page/2', $html );
+OnWebs_Cache_Storage::write( $dir, $html );
+$GLOBALS['__writes'] = 0;
+OnWebs_Cache_Storage::purge_all( true, false );
+eq( $GLOBALS['__writes'], 1, 'stale purge-all: one registry write' );
+ok( count( OnWebs_Cache_Stale::registry() ) >= 3 && is_file( ONWEBS_CACHE_DIR . '/.stale-any' ), 'stale purge-all registered + flag file' );
+OnWebs_Cache_Stale::clear();
+ok( ! is_file( ONWEBS_CACHE_DIR . '/.stale-any' ), 'flag file removed with the registry' );
 
 // Purge all.
 OnWebs_Cache_Storage::purge_all();
@@ -381,15 +428,45 @@ ok( ! OnWebs_Cache_Preload::is_done( array( 'url' => 'https://boomshopp.com/none
 eq( OnWebs_Cache_Preload::pagination_urls( 'https://boomshopp.com/c/', 50, 12 ), array( 'https://boomshopp.com/c/page/2/', 'https://boomshopp.com/c/page/3/', 'https://boomshopp.com/c/page/4/', 'https://boomshopp.com/c/page/5/' ), 'term pagination bounded by preload_term_pages' );
 eq( OnWebs_Cache_Preload::pagination_urls( 'https://boomshopp.com/c/', 5, 12 ), array(), 'single page listing' );
 
+// Queue lock busy: nothing is written without the lock, additions are deferred.
+class Fake_Wpdb {
+	public $lock = '0';
+	public $prefix = 'wp_';
+	public function prepare( $q ) {
+		return $q;
+	}
+	public function get_var( $q ) {
+		return $this->lock;
+	}
+	public function query( $q ) {
+		return true;
+	}
+}
+OnWebs_Cache_Queue::clear();
+$GLOBALS['wpdb'] = new Fake_Wpdb();
+eq( OnWebs_Cache_Queue::add( array( 'https://boomshopp.com/locked/' ), 0 ), -1, 'add refused while the lock is busy' );
+eq( OnWebs_Cache_Queue::claim( 1 ), array(), 'claim gets nothing while the lock is busy' );
+$GLOBALS['wpdb']->lock = '1';
+OnWebs_Cache_Queue::flush_deferred();
+eq( array_keys( OnWebs_Cache_Queue::read( 0 ) ), array( 'https://boomshopp.com/locked/' ), 'deferred addition written at shutdown' );
+unset( $GLOBALS['wpdb'] );
+OnWebs_Cache_Queue::clear();
+eq( $GLOBALS['__autoload']['onwebs_cache_stale_index'], false, 'stale registry not autoloaded' );
+
 // ================================================================ 6. Sitemaps.
 $xml = '<?xml version="1.0"?><urlset><url><loc>https://boomshopp.com/product/a/</loc></url><url><loc><![CDATA[https://boomshopp.com/cart/]]></loc></url>'
 	. '<url><loc>https://other.com/x/</loc></url><url><loc>https://boomshopp.com/p/?a=1</loc></url><url><loc>https://boomshopp.com/product-category/c/page/2/</loc></url><url><loc>https://boomshopp.com/a&amp;b/</loc></url></urlset>';
 eq( OnWebs_Cache_Sitemap::filter_urls( OnWebs_Cache_Sitemap::parse_locs( $xml ) ), array( 'https://boomshopp.com/product/a/', 'https://boomshopp.com/product-category/c/page/2/', 'https://boomshopp.com/a&b/' ), 'sitemap filtering' );
 ok( OnWebs_Cache_Sitemap::is_index( '<sitemapindex><sitemap><loc>x</loc></sitemap></sitemapindex>' ), 'sitemap index detection' );
+ok( OnWebs_Cache_Sitemap::own_sitemap( 'https://boomshopp.com/product-sitemap.xml' ) && ! OnWebs_Cache_Sitemap::own_sitemap( 'https://cdn.example.com/sitemap.xml' ), 'child sitemaps on other hosts skipped' );
 
 // ================================================================ 7. Server rules.
 settings( array() );
 $nx = OnWebs_Cache_Nginx::snippet();
+$sx = OnWebs_Cache_Nginx::suffix();
+ok( 1 === preg_match( '/^_[0-9a-f]{6}$/', $sx ), 'nginx per-site suffix' );
+ok( false === strpos( $nx, '$owc_ok ' ) && false === strpos( $nx, '$owc_status ' ) && false !== strpos( $nx, '$owc_ok' . $sx . ' ' ), 'nginx variables carry the suffix' );
+$nx = str_replace( $sx, '', $nx ); // Compare the rest without the suffix.
 ok( false !== strpos( $nx, 'map $request_method $owc_m { default 0; GET 1; HEAD 1; }' ), 'nginx method map' );
 ok( false !== strpos( $nx, '"~*(wordpress_logged_in|wp\-postpass|comment_author|otino_session|digits)" 0;' ), 'nginx cookie map' );
 ok( false !== strpos( $nx, '"~*^((utm_source|utm_medium|utm_campaign|utm_term|utm_content|utm_id|fbclid|gclid|gad_source|gbraid|wbraid|msclkid|yclid|_ga|_gl|srsltid|ref)=[^&]*(&|$))+$" 1;' ), 'nginx args map' );
@@ -403,9 +480,9 @@ ok( false !== strpos( $nx, 'add_header X-OnWebs-Cache $owc_status always;' ) && 
 ok( false === strpos( OnWebs_Cache_Nginx::snippet( 'http', true ), '~*^((utm_source' ), '--strict-args drops params map' );
 ok( false === strpos( OnWebs_Cache_Nginx::snippet( 'http' ), 'location /' ), 'part=http has no server part' );
 settings( array( 'stale_serve' => 0, 'mobile_separate' => 1 ) );
-$nx = OnWebs_Cache_Nginx::snippet();
+$nx = str_replace( $sx, '', OnWebs_Cache_Nginx::snippet() );
 ok( false === strpos( $nx, 'stale' ), 'nginx without stale' );
-ok( false !== strpos( $nx, '"~*(Mobile|Android|Silk/|Kindle|BlackBerry|Opera Mini|Opera Mobi)" "-mobile"' ) && false !== strpos( $nx, 'index$owc_dev' ), 'nginx mobile variant' );
+ok( false !== strpos( $nx, '"~*(Mobile|Android|Silk/|Kindle|BlackBerry|Opera Mini|Opera Mobi)" "-mobile"' ) && false !== strpos( $nx, 'index${owc_dev}' ), 'nginx mobile variant' );
 eq( OnWebs_Cache_Nginx::str( 'a\\\\b"c\\.d' ), '"a\\\\\\b\\"c\\.d"', 'nginx string escaping' );
 
 settings( array() );
@@ -415,6 +492,7 @@ ok( false !== strpos( $ht, 'RewriteCond %{HTTP_COOKIE} !(wordpress_logged_in|wp\
 ok( false !== strpos( $ht, 'RewriteCond %{HTTP:X-OnWebs-Cache-Rebuild} ^$' ), 'htaccess rebuild header' );
 ok( false !== strpos( $ht, '(?:^/cart/)' ), 'htaccess WC page exclusion' );
 eq( substr_count( $ht, 'RewriteRule ' ), 4, 'htaccess: 4 rules (gz, html, stale gz, stale)' );
+ok( false !== strpos( $ht, 'Header set Content-Encoding gzip' ) && false !== strpos( $ht, '<FilesMatch "\.html\.gz$">' ), 'htaccess root block sets gzip encoding' );
 ok( strpos( $ht, 'index.html.gz" [L]' ) < strpos( $ht, 'index.html" [L]' ) && strpos( $ht, 'index.html" [L]' ) < strpos( $ht, 'index-stale.html.gz" [L]' ), 'htaccess order fresh before stale' );
 settings( array( 'gzip_files' => 0, 'stale_serve' => 0, 'mobile_separate' => 1 ) );
 $ht = OnWebs_Cache_Htaccess::rules();
@@ -427,12 +505,12 @@ ok( false !== strpos( OnWebs_Cache_Htaccess::rules(), 'my_cookie' ) && false !==
 // ================================================================ 8. WP Rocket mapping.
 settings( array() );
 $wpr = array(
-	'cache_reject_uri'         => array( '/landing/(.*)', '/product/gift-.*', '/(.*)/special/', '/plain/' ),
+	'cache_reject_uri'         => array( '/landing/(.*)', '/product/gift-.*', '/(.*)/special/', '/plain/', '/%D8%B3%D8%A8%D8%AF/', '/(.*)' ),
 	'cache_reject_cookies'     => array( 'woocommerce_items_in_cart', 'my_session' ),
 	'cache_query_strings'      => array( 'lang' ),
 	'cache_ignored_parameters' => array( 'utm_source', 'mc_cid' ),
-	'do_caching_mobile_files'  => 0,
-	'cache_mobile'             => 1,
+	'do_caching_mobile_files'  => 1,
+	'cache_mobile'             => 0,
 	'cache_logged_user'        => 1,
 	'minify_css'               => 1,
 	'purge_cron_interval'      => 10,
@@ -440,18 +518,37 @@ $wpr = array(
 );
 $map = OnWebs_Cache_Migrate::map_wp_rocket( $wpr, OnWebs_Cache_Config::all() );
 $new = $map['settings'];
-eq( $new['exclude_paths'], "/landing/\n/product/gift-\n/plain/", 'reject_uri plain prefixes -> exclude_paths' );
-eq( $new['exclude_regex'], '/(.*)/special/', 'reject_uri regex -> exclude_regex' );
+eq( $new['exclude_paths'], "/landing/\n/product/gift-", 'reject_uri prefixes -> exclude_paths' );
+eq( $new['exclude_regex'], "^(?:/(.*)/special/)$\n^/plain/$\n^/سبد/$", 'reject_uri: anchored regex, exact paths, decoded Persian' );
+settings( $new );
+ok( OnWebs_Cache_Rules::uri_excluded( '/سبد/' ), 'decoded Persian reject uri matches the decoded path' );
+ok( OnWebs_Cache_Rules::uri_excluded( '/plain/' ) && ! OnWebs_Cache_Rules::uri_excluded( '/plain/page/2/' ), 'plain reject uri is an exact path, as in WP Rocket' );
+ok( OnWebs_Cache_Rules::uri_excluded( '/a/special/' ) && ! OnWebs_Cache_Rules::uri_excluded( '/a/special/x/' ), 'regex reject uri anchored' );
+settings( array() );
 ok( false !== strpos( $new['bypass_cookies'], 'my_session' ) && false === strpos( $new['bypass_cookies'], 'woocommerce_items_in_cart' ), 'cookies merged, cart cookie skipped' );
-ok( false !== strpos( $new['ignored_params'], 'mc_cid' ) && 1 === substr_count( $new['ignored_params'], 'utm_source' ), 'ignored params unioned' );
-eq( $new['mobile_separate'], 0, 'mobile files mapped' );
-eq( $new['ttl_hours'], 10, 'lifespan mapped to hours' );
+ok( false !== strpos( $new['ignored_params'], 'mc_cid' ) && 1 === substr_count( $new['ignored_params'], 'utm_source' ) && false === strpos( $new['ignored_params'], 'lang' ), 'ignored params unioned, query strings not mapped by default' );
+eq( $new['mobile_separate'], 0, 'mobile files without cache_mobile: no separate mobile cache' );
+eq( $new['ttl_hours'], 0, 'lifespan not imported by default' );
 $actions = implode( '|', array_column( $map['rows'], 3 ) );
 ok( false !== strpos( $actions, 'skipped: cart cookies are cached by design' ), 'cart cookie skip reported' );
-ok( false !== strpos( $actions, 'WARN: WP Rocket cached these query strings separately' ), 'query strings warning' );
-ok( false !== strpos( $actions, 'not supported' ) && false !== strpos( $actions, 'Perfmatters' ), 'logged-in warning + minify note' );
-$map2 = OnWebs_Cache_Migrate::map_wp_rocket( array( 'purge_cron_interval' => 0 ), OnWebs_Cache_Config::all() );
-eq( $map2['settings']['ttl_hours'], 0, 'lifespan 0 stays 0' );
+ok( false !== strpos( $actions, 'full PHP build' ), 'query strings warning states the CPU cost' );
+ok( false !== strpos( $actions, 'percent-encoded entry decoded' ), 'decoding reported' );
+ok( false !== strpos( $actions, 'whole site' ), 'catch-all reject uri skipped' );
+ok( false !== strpos( $actions, 'not supported' ) && false !== strpos( $actions, 'Perfmatters' ) && false !== strpos( $actions, '--with-lifespan' ), 'logged-in warning + minify note + lifespan note' );
+$map2 = OnWebs_Cache_Migrate::map_wp_rocket( array( 'purge_cron_interval' => 10, 'cache_mobile' => 1, 'do_caching_mobile_files' => 1, 'cache_query_strings' => array( 'wd' ) ), OnWebs_Cache_Config::all(), array( 'lifespan' => true, 'query_strings' => true ) );
+eq( array( $map2['settings']['ttl_hours'], $map2['settings']['mobile_separate'] ), array( 10, 1 ), 'opt-in lifespan, mobile only when both mobile options are on' );
+ok( false !== strpos( $map2['settings']['ignored_params'], 'wd' ), '--query-strings-as-ignored maps cache_query_strings' );
+$map3 = OnWebs_Cache_Migrate::map_wp_rocket( array( 'purge_cron_interval' => 0 ), OnWebs_Cache_Config::all(), array( 'lifespan' => true ) );
+eq( $map3['settings']['ttl_hours'], 0, 'lifespan 0 stays 0' );
+
+// Cached pages that become excluded are deleted.
+wp_mkdir_p( ONWEBS_CACHE_DIR );
+$ex = OnWebs_Cache_Storage::dir_for_url( 'https://boomshopp.com/promo/' );
+OnWebs_Cache_Storage::write( $ex, $html );
+settings( array( 'exclude_paths' => '/promo/' ) );
+eq( OnWebs_Cache_Storage::purge_excluded(), 1, 'purge_excluded deletes newly excluded pages' );
+ok( ! is_file( $ex . '/index.html' ), 'excluded page file gone' );
+settings( array() );
 
 // ================================================================ 9. Config save clamps + upgrade.
 $saved = OnWebs_Cache_Config::save(
@@ -465,6 +562,7 @@ $saved = OnWebs_Cache_Config::save(
 );
 eq( array( $saved['ttl_hours'], $saved['stale_max_minutes'], $saved['rebuild_now_max'], $saved['loopback_ip'], $saved['exclude_regex'] ), array( 0, 120, 1, '', '^/ok/' ), 'save clamps' );
 eq( OnWebs_Cache_Config::save( array( 'loopback_ip' => '127.0.0.1' ) )['loopback_ip'], '127.0.0.1', 'valid loopback ip kept' );
+eq( OnWebs_Cache_Config::save( array( 'exclude_paths' => '/%D8%B3%D8%A8%D8%AF/' ) )['exclude_paths'], '/سبد/', 'encoded exclude path decoded on save' );
 
 // Clean up.
 rrmdir( dirname( WP_CONTENT_DIR ) );

@@ -140,6 +140,42 @@ final class OnWebs_Cache_Rules {
 	}
 
 	/**
+	 * Cookies whose page is served from the cache but never stored (the HTML would show
+	 * something personal to this visitor).
+	 *
+	 * @return string[] Name prefixes.
+	 */
+	public static function no_store_cookies() {
+		/**
+		 * Cookie name prefixes: requests carrying them are served cached pages but never create one.
+		 *
+		 * @param string[] $names Names.
+		 */
+		return array_values( array_filter( (array) apply_filters( 'onwebs_cache_no_store_cookies', array( 'woocommerce_recently_viewed' ) ), 'strlen' ) );
+	}
+
+	/**
+	 * Whether one of the given cookie names must keep the page out of the cache.
+	 *
+	 * @param string[]|null $names Cookie names; null = the current request.
+	 * @return bool
+	 */
+	public static function no_store_cookie_present( $names = null ) {
+		if ( null === $names ) {
+			$names = array_keys( $_COOKIE ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		}
+		$list = self::no_store_cookies();
+		foreach ( $names as $name ) {
+			foreach ( $list as $c ) {
+				if ( 0 === stripos( (string) $name, $c ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * URIs that are never cached, whatever the settings say.
 	 *
 	 * @return string[] Regexes (no delimiters).

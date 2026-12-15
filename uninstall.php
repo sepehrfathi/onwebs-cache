@@ -20,7 +20,7 @@ require_once __DIR__ . '/includes/class-htaccess.php';
 
 OnWebs_Cache_Htaccess::remove();
 OnWebs_Cache_Storage::purge_all( false, false );
-foreach ( array( '.htaccess', 'index.php', '.activity', '.stale-sweep', '.purged-all' ) as $f ) {
+foreach ( array( '.htaccess', 'index.php', '.activity', '.stale-sweep', '.stale-any', '.purged-all' ) as $f ) {
 	if ( is_file( ONWEBS_CACHE_DIR . '/' . $f ) ) {
 		@unlink( ONWEBS_CACHE_DIR . '/' . $f ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
 	}
@@ -48,3 +48,4 @@ foreach ( array(
 }
 delete_transient( 'onwebs_cache_preload_lock' );
 delete_transient( 'onwebs_cache_nginx_test' );
+delete_transient( 'onwebs_cache_write_error' );

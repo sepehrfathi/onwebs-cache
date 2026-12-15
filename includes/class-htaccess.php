@@ -130,6 +130,24 @@ final class OnWebs_Cache_Htaccess {
 				}
 			}
 			$r[] = '</IfModule>';
+			if ( $gzip ) {
+				// The .gz copies must carry Content-Encoding: gzip. Set it here too instead of relying
+				// on the cache folder's own .htaccess (ignored with AllowOverride None below wp-content,
+				// or when the server does not apply AddEncoding there).
+				$r[] = '<FilesMatch "\\.html\\.gz$">';
+				$r[] = '<IfModule mod_mime.c>';
+				$r[] = 'AddEncoding gzip .gz';
+				$r[] = 'ForceType text/html';
+				$r[] = '</IfModule>';
+				$r[] = '<IfModule mod_headers.c>';
+				$r[] = 'Header set Content-Encoding gzip';
+				$r[] = 'Header append Vary Accept-Encoding';
+				$r[] = '</IfModule>';
+				$r[] = '</FilesMatch>';
+				$r[] = '<IfModule mod_setenvif.c>';
+				$r[] = 'SetEnvIfNoCase Request_URI "\\.html\\.gz$" no-gzip=1';
+				$r[] = '</IfModule>';
+			}
 		}
 		if ( OnWebs_Cache_Config::get( 'browser_cache' ) ) {
 			$r[] = '<IfModule mod_expires.c>';

@@ -121,7 +121,7 @@ final class OnWebs_Cache_Admin {
 		$msg = '';
 		switch ( $do ) {
 			case 'purge_all':
-				OnWebs_Cache_Purge::all();
+				OnWebs_Cache_Purge::all( true );
 				$msg = 'purged';
 				break;
 			case 'purge_url':
@@ -162,7 +162,7 @@ final class OnWebs_Cache_Admin {
 					}
 				}
 				if ( $html_changed ) {
-					OnWebs_Cache_Purge::all();
+					OnWebs_Cache_Purge::all( true );
 					$msg = 'saved';
 				} else {
 					$msg = 'saved_rules';
@@ -202,6 +202,11 @@ final class OnWebs_Cache_Admin {
 			echo '<div class="notice ' . esc_attr( $class ) . ' is-dismissible"><p><strong>OnWebs Cache:</strong> ' . esc_html( $texts[ $msg ] ) . '</p></div>';
 		}
 		if ( OnWebs_Cache_Config::get( 'enabled' ) ) {
+			$problem = OnWebs_Cache_Storage::writable_problem();
+			$err     = OnWebs_Cache_Storage::last_error();
+			if ( '' !== $problem || $err ) {
+				echo '<div class="notice notice-error"><p><strong>OnWebs Cache:</strong> ' . esc_html__( 'Pages cannot be stored in the cache folder, so every visit is built by PHP.', 'onwebs-cache' ) . ' <code dir="ltr">' . esc_html( '' !== $problem ? $problem : $err['what'] ) . '</code> ' . esc_html__( 'Make the folder writable by the web server user (and never run WP-CLI as root).', 'onwebs-cache' ) . '</p></div>';
+			}
 			if ( OnWebs_Cache_Htaccess::is_nginx() ) {
 				$test = OnWebs_Cache_Nginx::last_test();
 				if ( $test && ! $test['ok'] ) {
@@ -404,7 +409,7 @@ final class OnWebs_Cache_Admin {
 					self::checkbox( 'cache_cart_visitors', __( 'Serve cached pages to visitors with a cart', 'onwebs-cache' ), __( 'Like WP Rocket: visitors with items in the cart get cached pages and the mini-cart is filled by WooCommerce cart fragments. Pages built for them are never stored. Turn off if your theme prints the cart in the HTML without cart fragments.', 'onwebs-cache' ) );
 					self::checkbox( 'stale_serve', __( 'Serve the old copy while rebuilding', 'onwebs-cache' ), __( 'When a page is purged, its previous copy is served for a short time while the new one is built, so nobody waits for a build.', 'onwebs-cache' ) );
 					self::number( 'stale_max_minutes', __( 'Maximum age of an old copy (minutes)', 'onwebs-cache' ), __( 'Older copies are deleted. Default 10.', 'onwebs-cache' ), 1, 120 );
-					self::checkbox( 'stale_on_purge_all', __( 'Keep old copies on "purge all"', 'onwebs-cache' ), __( 'On a big site most pages still become misses after the maximum age above.', 'onwebs-cache' ) );
+					self::checkbox( 'stale_on_purge_all', __( 'Keep old copies on "purge all"', 'onwebs-cache' ), __( 'For the "Purge all pages" button and saving settings that change the HTML. Automatic purges (plugin, theme and core updates, WooCommerce and theme settings) always keep old copies while pages are rebuilt. On a big site most pages still become misses after the maximum age above.', 'onwebs-cache' ) );
 					self::checkbox( 'rebuild_now', __( 'Rebuild purged pages immediately', 'onwebs-cache' ), __( 'Right after a product is saved or an order changes stock, the product, home, shop and category pages are rebuilt in the background of that request.', 'onwebs-cache' ) );
 					self::number( 'rebuild_now_max', __( 'Pages rebuilt immediately per change', 'onwebs-cache' ), __( 'Each rebuild keeps one PHP worker busy for a few seconds. Use 2 on small PHP-FPM pools.', 'onwebs-cache' ), 1, 10 );
 					self::checkbox( 'purge_listings_on_qty', __( 'Purge listings when only the stock quantity changes', 'onwebs-cache' ), __( 'Off: an order only refreshes the product page (listings are refreshed when stock status or price changes). Turn on if your listings show quantities.', 'onwebs-cache' ) );

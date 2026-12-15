@@ -83,22 +83,39 @@ final class OnWebs_Cache_Queue {
 	/**
 	 * Run $fn while holding the queue lock.
 	 *
-	 * @param callable $fn Callback.
+	 * The lock is waited for (3 x 3 s). When it still cannot be taken, $fn is NOT run without
+	 * it (concurrent read-modify-writes would lose entries): $default is returned instead, unless
+	 * $run_anyway is set.
+	 *
+	 * @param callable $fn         Callback.
+	 * @param mixed    $default    Returned when the lock could not be taken.
+	 * @param bool     $run_anyway Run without the lock rather than not at all.
 	 * @return mixed Callback result.
 	 */
-	public static function locked( $fn ) {
+	public static function locked( $fn, $default = null, $run_anyway = false ) {
 		if ( self::$held ) {
 			return call_user_func( $fn ); // Re-entrant.
 		}
-		$got      = self::db_lock( 'onwebs_cache_queue', 3 );
+		$got      = null;
 		$fallback = false;
+		for ( $try = 0; $try < 3; $try++ ) {
+			$got = self::db_lock( 'onwebs_cache_queue', 3 );
+			if ( false !== $got ) {
+				break;
+			}
+		}
 		if ( null === $got && function_exists( 'wp_cache_add' ) ) {
 			// No named locks (some proxies): best effort with the object cache.
-			$until = microtime( true ) + 3;
-			while ( ! wp_cache_add( 'onwebs_cache_queue_lock', 1, 'onwebs_cache', 10 ) && microtime( true ) < $until ) {
+			$until = microtime( true ) + 9;
+			while ( ! ( $fallback = wp_cache_add( 'onwebs_cache_queue_lock', 1, 'onwebs_cache', 10 ) ) && microtime( true ) < $until ) {
 				usleep( 50000 );
 			}
-			$fallback = true;
+			if ( ! $fallback ) {
+				$got = false;
+			}
+		}
+		if ( false === $got && ! $run_anyway ) {
+			return $default;
 		}
 		self::$held = true;
 		try {
@@ -109,6 +126,28 @@ final class OnWebs_Cache_Queue {
 				self::db_unlock( 'onwebs_cache_queue' );
 			} elseif ( $fallback ) {
 				wp_cache_delete( 'onwebs_cache_queue_lock', 'onwebs_cache' );
+			}
+		}
+	}
+
+	/**
+	 * Entries that could not be added because the lock was busy: retried at shutdown.
+	 *
+	 * @var array p => (url => ts)
+	 */
+	private static $deferred = array();
+
+	/**
+	 * Retry deferred additions once at the very end of the request.
+	 */
+	public static function flush_deferred() {
+		$rows           = self::$deferred;
+		self::$deferred = array();
+		foreach ( $rows as $p => $list ) {
+			if ( -1 === self::add( $list, $p, false ) ) {
+				if ( function_exists( 'error_log' ) ) {
+					error_log( 'OnWebs Cache: queue lock busy, ' . count( $list ) . ' URL(s) not queued' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+				}
 			}
 		}
 	}
@@ -147,11 +186,12 @@ final class OnWebs_Cache_Queue {
 	/**
 	 * Add URLs at a priority.
 	 *
-	 * @param string[]|array $urls List of URLs, or url => ts.
-	 * @param int            $p    Priority.
-	 * @return int Added.
+	 * @param string[]|array $urls  List of URLs, or url => ts.
+	 * @param int            $p     Priority.
+	 * @param bool           $defer Retry at shutdown when the lock is busy.
+	 * @return int Added (-1 = lock busy, nothing written).
 	 */
-	public static function add( array $urls, $p ) {
+	public static function add( array $urls, $p, $defer = true ) {
 		$p    = max( 0, min( 3, (int) $p ) );
 		$rows = array();
 		$now  = microtime( true );
@@ -166,7 +206,7 @@ final class OnWebs_Cache_Queue {
 		if ( ! $rows ) {
 			return 0;
 		}
-		return (int) self::locked(
+		$res = self::locked(
 			function () use ( $rows, $p ) {
 				for ( $h = 0; $h < $p; $h++ ) {
 					$higher = self::read( $h );
@@ -193,8 +233,21 @@ final class OnWebs_Cache_Queue {
 				}
 				self::write( $p, $bucket );
 				return $added;
-			}
+			},
+			-1
 		);
+		if ( -1 === $res ) {
+			if ( $defer ) {
+				foreach ( $rows as $url => $ts ) {
+					self::$deferred[ $p ][ $url ] = $ts;
+				}
+				if ( function_exists( 'add_action' ) ) {
+					add_action( 'shutdown', array( __CLASS__, 'flush_deferred' ), PHP_INT_MAX );
+				}
+			}
+			return -1;
+		}
+		return (int) $res;
 	}
 
 	/**
@@ -225,7 +278,8 @@ final class OnWebs_Cache_Queue {
 					self::write( $p, array_diff_key( $bucket, $take ) );
 				}
 				return $out;
-			}
+			},
+			array()
 		);
 	}
 
@@ -335,6 +389,6 @@ final class OnWebs_Cache_Queue {
 		if ( ! is_array( $old ) || ! $old ) {
 			return 0;
 		}
-		return self::add( array_values( array_filter( $old, 'is_string' ) ), self::P_MISSING );
+		return max( 0, self::add( array_values( array_filter( $old, 'is_string' ) ), self::P_MISSING ) );
 	}
 }

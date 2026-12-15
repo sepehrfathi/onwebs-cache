@@ -36,6 +36,7 @@ class OnWebs_Cache_CLI {
 	 * @param array $assoc_args Options.
 	 */
 	public function purge( $args, $assoc_args ) {
+		self::warn_foreign_user();
 		if ( ! empty( $assoc_args['url'] ) ) {
 			OnWebs_Cache_Purge::url( (string) $assoc_args['url'] );
 			WP_CLI::success( 'Purged ' . $assoc_args['url'] );
@@ -47,7 +48,7 @@ class OnWebs_Cache_CLI {
 			OnWebs_Cache_Preload::queue_all( false, OnWebs_Cache_Queue::P_SECONDARY );
 			WP_CLI::success( 'Every page is now stale and queued for rebuilding.' );
 		} else {
-			OnWebs_Cache_Purge::all();
+			OnWebs_Cache_Purge::all( true );
 			WP_CLI::success( 'Purged all pages.' );
 		}
 	}
@@ -85,6 +86,7 @@ class OnWebs_Cache_CLI {
 	 */
 	public function preload( $args, $assoc_args ) {
 		$ignore = ! empty( $assoc_args['ignore-visitors'] );
+		self::warn_foreign_user();
 		if ( ! empty( $assoc_args['run'] ) ) {
 			update_option( OnWebs_Cache_Preload::CLI_SEEN, time(), false );
 			$time   = isset( $assoc_args['time'] ) ? max( 1, (int) $assoc_args['time'] ) : 55;
@@ -126,6 +128,15 @@ class OnWebs_Cache_CLI {
 	}
 
 	/**
+	 * Warn when WP-CLI runs as another user than the owner of the cache folder (e.g. root).
+	 */
+	private static function warn_foreign_user() {
+		if ( OnWebs_Cache_Storage::foreign_user() ) {
+			WP_CLI::warning( 'WP-CLI runs as another user than the owner of ' . ONWEBS_CACHE_DIR . '. New cache files are handed over to that owner when running as root; otherwise run as the web server user: sudo -u www-data wp ...' );
+		}
+	}
+
+	/**
 	 * Show cache status.
 	 */
 	public function status() {
@@ -142,12 +153,18 @@ class OnWebs_Cache_CLI {
 		} else {
 			WP_CLI::log( '.htaccess:      ' . ( OnWebs_Cache_Htaccess::is_current() ? 'ok' : 'missing/outdated' ) );
 		}
+		$problem = OnWebs_Cache_Storage::writable_problem();
+		WP_CLI::log( 'Cache folder:   ' . ( '' === $problem ? 'writable' : 'PROBLEM: ' . $problem ) );
+		$err = OnWebs_Cache_Storage::last_error();
+		if ( $err ) {
+			WP_CLI::log( 'Write error:    ' . $err['what'] . ' (' . human_time_diff( (int) $err['time'] ) . ' ago)' );
+		}
 		WP_CLI::log( 'Cached pages:   ' . $s['pages'] . ' (' . size_format( $s['bytes'] ) . ')' );
 		WP_CLI::log( 'Stale pages:    ' . $s['stale'] );
 		WP_CLI::log( sprintf( 'Queue:          urgent %d, secondary %d, missing %d, refresh %d', $q[0], $q[1], $q[2], $q[3] ) );
 		WP_CLI::log( 'Last CLI run:   ' . ( $seen ? human_time_diff( $seen ) . ' ago' : 'never' ) );
 		if ( is_array( $last ) && ! empty( $last['time'] ) ) {
-			WP_CLI::log( sprintf( 'Last run:       %s ago (%s), warmed %d', human_time_diff( (int) $last['time'] ), isset( $last['context'] ) ? $last['context'] : 'cron', (int) $last['warmed'] ) );
+			WP_CLI::log( sprintf( 'Last run:       %s ago (%s), warmed %d, built but not stored %d%s', human_time_diff( (int) $last['time'] ), isset( $last['context'] ) ? $last['context'] : 'cron', (int) $last['warmed'], isset( $last['not_stored'] ) ? (int) $last['not_stored'] : 0, ! empty( $last['stopped'] ) ? ' (stopped: ' . $last['stopped'] . ')' : '' ) );
 		}
 	}
 
@@ -210,6 +227,13 @@ class OnWebs_Cache_CLI {
 	 * [--dry-run]
 	 * : Only show what would be mapped.
 	 *
+	 * [--with-lifespan]
+	 * : Also copy WP Rocket's cache lifespan as "ttl_hours" (every page is then rebuilt that often).
+	 *
+	 * [--query-strings-as-ignored]
+	 * : Treat WP Rocket's cached query strings (cache_query_strings) as ignored parameters. Only
+	 * when the parameter does not change the page.
+	 *
 	 * @subcommand import-wp-rocket
 	 *
 	 * @param array $args       Args.
@@ -217,7 +241,13 @@ class OnWebs_Cache_CLI {
 	 */
 	public function import_wp_rocket( $args, $assoc_args ) {
 		$dry  = ! empty( $assoc_args['dry-run'] );
-		$rows = OnWebs_Cache_Migrate::import_wp_rocket( $dry );
+		$rows = OnWebs_Cache_Migrate::import_wp_rocket(
+			$dry,
+			array(
+				'lifespan'      => ! empty( $assoc_args['with-lifespan'] ),
+				'query_strings' => ! empty( $assoc_args['query-strings-as-ignored'] ),
+			)
+		);
 		if ( is_wp_error( $rows ) ) {
 			WP_CLI::error( $rows->get_error_message() );
 		}

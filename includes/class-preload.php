@@ -278,7 +278,7 @@ final class OnWebs_Cache_Preload {
 		}
 		$n = 0;
 		foreach ( $buckets as $p => $rows ) {
-			$n += OnWebs_Cache_Queue::add( $rows, $p );
+			$n += max( 0, OnWebs_Cache_Queue::add( $rows, $p ) );
 		}
 		return $n;
 	}
@@ -478,7 +478,43 @@ final class OnWebs_Cache_Preload {
 	}
 
 	/**
+	 * Item claimed but not finished yet (put back by the shutdown handler after a fatal error,
+	 * e.g. max_execution_time, so a purged URL is never lost).
+	 *
+	 * @var array|null
+	 */
+	private static $inflight = null;
+
+	/**
+	 * Whether the shutdown handler is registered.
+	 *
+	 * @var bool
+	 */
+	private static $guarded = false;
+
+	/**
+	 * Shutdown handler: return an unfinished item to the queue.
+	 */
+	public static function put_back_inflight() {
+		if ( self::$inflight ) {
+			$item           = self::$inflight;
+			self::$inflight = null;
+			OnWebs_Cache_Queue::put_back( array( $item ) );
+		}
+	}
+
+	/**
 	 * Visit queued URLs.
+	 *
+	 * One entry is claimed at a time (a newly purged URL is always next, and a killed run loses at
+	 * most that entry). Pacing per priority:
+	 * - P0 purged pages: only stopped by an overloaded server. The first "rebuild_now_max" of a run
+	 *   are built back to back; after that (bulk price syncs, imports) they are paced like the rest
+	 *   and stop when the server is busy or a build is slow.
+	 * - P1 purged pagination / stale purge-all: not held back by visitors (their stale copies expire),
+	 *   but paced and limited on a busy server.
+	 * - P2 missing, P3 refresh: wait while visitors are active, except one page per run so they
+	 *   never starve on a shop that is always busy.
 	 *
 	 * @param int    $budget          Seconds to spend.
 	 * @param int    $max             Pages to build (0 = per-run setting in cron, unlimited in CLI).
@@ -490,10 +526,12 @@ final class OnWebs_Cache_Preload {
 		$budget      = (int) $budget > 0 ? (int) $budget : 25;
 		$max         = (int) $max;
 		self::$last  = array(
-			'warmed'  => 0,
-			'skipped' => 0,
-			'failed'  => 0,
-			'stopped' => '',
+			'warmed'     => 0,
+			'skipped'    => 0,
+			'failed'     => 0,
+			'gone'       => 0,
+			'not_stored' => 0,
+			'stopped'    => '',
 		);
 		if ( ! OnWebs_Cache_Config::get( 'preload' ) || ! OnWebs_Cache_Config::get( 'enabled' ) ) {
 			OnWebs_Cache_Stale::cleanup( false );
@@ -516,67 +554,89 @@ final class OnWebs_Cache_Preload {
 			self::$last['stopped'] = 'another runner';
 			return 0;
 		}
+		if ( ! self::$guarded ) {
+			self::$guarded = true;
+			register_shutdown_function( array( __CLASS__, 'put_back_inflight' ) );
+		}
 		if ( $max <= 0 ) {
 			$max = 'cli' === $context ? PHP_INT_MAX : (int) OnWebs_Cache_Config::get( 'preload_per_run' );
 		}
-		$busy_max = $max;
-		if ( self::server_busy() ) {
-			$busy_max = 1; // Busy server: keep the cache filling, but gently.
-		}
-		$start   = microtime( true );
-		$busy_s  = (float) apply_filters( 'onwebs_cache_preload_busy_seconds', 8 );
-		$pause   = max( 0, (int) apply_filters( 'onwebs_cache_preload_pause_ms', 800 ) );
-		$batch   = array();
-		$low_run = 0;
+		$busy      = self::server_busy();
+		$busy_max  = $busy ? 1 : $max; // Busy server: keep the cache filling, but gently.
+		$start     = microtime( true );
+		$busy_s    = (float) apply_filters( 'onwebs_cache_preload_busy_seconds', 8 );
+		$pause     = max( 0, (int) apply_filters( 'onwebs_cache_preload_pause_ms', 800 ) );
+		/**
+		 * Purged pages built back to back per run before they are paced like the rest.
+		 *
+		 * @param int $n Pages.
+		 */
+		$burst     = max( 1, (int) apply_filters( 'onwebs_cache_preload_urgent_burst', max( 1, (int) OnWebs_Cache_Config::get( 'rebuild_now_max' ) ) ) );
+		$urgent_n  = 0;
+		$low_run   = 0;
+		$idle_runs = 0;
 		try {
 			while ( self::$last['warmed'] < $max && ( microtime( true ) - $start ) < $budget ) {
-				if ( ! $batch ) {
-					$batch = OnWebs_Cache_Queue::claim( 10 );
-					if ( ! $batch ) {
-						self::$last['stopped'] = 'queue empty';
-						break;
-					}
+				$claimed = OnWebs_Cache_Queue::claim( 1 );
+				if ( ! $claimed ) {
+					self::$last['stopped'] = 'queue empty';
+					break;
 				}
-				$item = array_shift( $batch );
+				$item           = $claimed[0];
+				self::$inflight = $item;
 				if ( self::is_done( $item ) ) {
+					self::$inflight = null;
 					++self::$last['skipped'];
 					continue;
 				}
-				$urgent = OnWebs_Cache_Queue::P_URGENT === (int) $item['p'];
-				if ( $urgent ) {
-					if ( self::server_overloaded() ) {
-						array_unshift( $batch, $item );
-						self::$last['stopped'] = 'server overloaded';
-						break;
+				$p      = (int) $item['p'];
+				$urgent = OnWebs_Cache_Queue::P_URGENT === $p;
+				$paced  = ! $urgent || $urgent_n >= $burst;
+				$stop   = '';
+				if ( self::server_overloaded() ) {
+					$stop = 'server overloaded';
+				} elseif ( $paced && $low_run >= $busy_max ) {
+					$stop = 'server busy';
+				} elseif ( $p >= OnWebs_Cache_Queue::P_MISSING && ! $ignore_visitors && self::visitors_active() ) {
+					if ( $idle_runs >= 1 || $busy ) {
+						$stop = 'visitors active'; // Shoppers first: continue once the site is idle.
+					} else {
+						++$idle_runs; // One background page per run even on a busy shop.
 					}
-				} else {
-					if ( ! $ignore_visitors && self::visitors_active() ) {
-						array_unshift( $batch, $item );
-						self::$last['stopped'] = 'visitors active';
-						break; // Shoppers first: continue once the site is idle.
-					}
-					if ( $low_run >= $busy_max ) {
-						array_unshift( $batch, $item );
-						self::$last['stopped'] = 'server busy';
-						break;
-					}
+				}
+				if ( '' !== $stop ) {
+					self::$inflight = null;
+					OnWebs_Cache_Queue::put_back( array( $item ) );
+					self::$last['stopped'] = $stop;
+					break;
 				}
 				$lock_name = 'owc_rb_' . md5( $item['url'] );
 				$got       = OnWebs_Cache_Queue::db_lock( $lock_name, 0 );
 				if ( false === $got ) {
+					self::$inflight = null;
 					continue; // Being rebuilt right now by a purge request.
 				}
 				$res = OnWebs_Cache_Rebuild::warm( $item['url'], 30 );
 				if ( true === $got ) {
 					OnWebs_Cache_Queue::db_unlock( $lock_name );
 				}
-				if ( $res['ok'] ) {
+				self::$inflight = null;
+				if ( ! empty( $res['gone'] ) ) {
+					++self::$last['gone']; // Page removed or redirected: its cached copies were deleted.
+				} elseif ( $res['ok'] && ! empty( $res['stored'] ) ) {
 					++self::$last['warmed'];
+				} elseif ( $res['ok'] ) {
+					// Built (HTTP 200) but nothing was stored: excluded page, or the cache folder is not
+					// writable. Not retried (it would only burn CPU); a newer purge re-queues it itself.
+					++self::$last['not_stored'];
 				} else {
 					++self::$last['failed'];
-					OnWebs_Cache_Queue::requeue_failed( $item['url'], (int) $item['p'] );
+					OnWebs_Cache_Queue::requeue_failed( $item['url'], $p );
 				}
-				if ( ! $urgent ) {
+				if ( $urgent ) {
+					++$urgent_n;
+				}
+				if ( $paced ) {
 					++$low_run;
 					// On CPU-limited hosting a slow page means the account is busy: stop and retry later.
 					if ( $res['seconds'] > $busy_s && ! $ignore_visitors ) {
@@ -589,8 +649,9 @@ final class OnWebs_Cache_Preload {
 				}
 			}
 		} finally {
-			if ( $batch ) {
-				OnWebs_Cache_Queue::put_back( $batch );
+			if ( self::$inflight ) {
+				OnWebs_Cache_Queue::put_back( array( self::$inflight ) );
+				self::$inflight = null;
 			}
 			self::unlock( $lock );
 		}
@@ -599,14 +660,16 @@ final class OnWebs_Cache_Preload {
 		update_option(
 			self::LAST,
 			array(
-				'time'    => time(),
-				'context' => $context,
-				'warmed'  => self::$last['warmed'],
-				'skipped' => self::$last['skipped'],
-				'failed'  => self::$last['failed'],
-				'stopped' => self::$last['stopped'],
-				'left'    => array_sum( $pending ),
-				'buckets' => $pending,
+				'time'       => time(),
+				'context'    => $context,
+				'warmed'     => self::$last['warmed'],
+				'skipped'    => self::$last['skipped'],
+				'failed'     => self::$last['failed'],
+				'gone'       => self::$last['gone'],
+				'not_stored' => self::$last['not_stored'],
+				'stopped'    => self::$last['stopped'],
+				'left'       => array_sum( $pending ),
+				'buckets'    => $pending,
 			),
 			false
 		);

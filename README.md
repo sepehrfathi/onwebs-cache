@@ -16,9 +16,9 @@ Made by **ویرا وب آریا (OnWebs)**.
 - **Shoppers get cached pages too** (like WP Rocket) — visitors with items in their cart are served from cache; the mini-cart is filled by WooCommerce cart fragments. Logged-in users, password-protected posts and comment authors always bypass.
 - **WooCommerce-aware purging** — orders, stock status, price changes (including scheduled sales and direct meta writes by importers), product/variation saves and term changes purge exactly the product, its categories (with parents and `/page/N/`), the shop and the home page. A stock-*quantity* change from an order only refreshes the product page (configurable).
 - **Prioritised preloading** — purged pages first, then never-cached pages, then the oldest. Discovers URLs from posts, terms, category pagination and the Rank Math / Yoast / WordPress sitemaps. Yields to real visitors and to a busy CPU. Can be driven by a system timer (`wp onwebs-cache preload --run`).
-- **Ignored tracking parameters** — `utm_*`, `gclid`, `fbclid`, `srsltid`, … are still served from cache.
+- **Ignored tracking parameters** — `utm_*`, `gclid`, `fbclid`, `srsltid`, … are still served from cache (pages are only stored from requests without any query string, so one visitor's click IDs never end up in the cached pagination links or forms).
 - **Optional front-end optimisations** (risky ones off by default): defer JavaScript through the core loading-strategy API, lazy-load images, smart cart fragments, disable emojis, limit Heartbeat, jQuery Migrate removal, HTML minification, browser-cache headers.
-- **WP Rocket migration** — `wp onwebs-cache import-wp-rocket` copies excluded URLs, cookies, parameters, mobile and lifespan settings.
+- **WP Rocket migration** — `wp onwebs-cache import-wp-rocket` copies excluded URLs (decoded, matched like WP Rocket), cookies, parameters and the mobile setting; the lifespan only with `--with-lifespan`.
 - **WP-CLI**: `wp onwebs-cache purge|preload|status|rules|nginx|import-wp-rocket|stale-cleanup`.
 - Clean uninstall. Persian (fa_IR) translation included.
 
@@ -56,7 +56,7 @@ nginx ignores `.htaccess`. Print the configuration and give it to the server own
 
 ```bash
 wp onwebs-cache nginx                 # everything
-wp onwebs-cache nginx --part=http     # map blocks: put once in http {}
+wp onwebs-cache nginx --part=http     # map blocks: put in http {} once per site (variable names carry a per-site suffix)
 wp onwebs-cache nginx --part=server   # put in the site's server {}, replacing "location / { try_files … }"
 wp onwebs-cache nginx --strict-args   # serve the cache only when there is no query string at all
 nginx -t && systemctl reload nginx
@@ -83,7 +83,9 @@ When a product is saved, an order changes stock or a price changes:
 
 Web servers cannot read file ages, so the plugin deletes stale copies older than *Maximum age* (default 10 minutes) from every preload run, the hourly cron and a throttled shutdown sweep. If PHP traffic and the timer both stop, a stale copy can outlive the limit; the next run removes it.
 
-Purge-all (settings, theme switch, plugin updates) deletes everything unless *Keep old copies on "purge all"* is on. Translation updates and settings that do not change the HTML no longer purge everything.
+Automatic purge-alls (plugin/theme/core updates, plugin activation, Elementor CSS, theme and WooCommerce settings) keep every page as a stale copy while the preloader rebuilds it (purged-pagination priority, not held back by visitors). The *Purge all pages* button, `wp onwebs-cache purge` and saving settings that change the HTML delete everything unless *Keep old copies on "purge all"* is on. Translation updates and settings that do not change the HTML no longer purge everything.
+
+Unpublishing, trashing or deleting a post/product, or changing its slug, deletes the page at its old URL at once (no stale copy). When a rebuild finds that WordPress now answers a cached URL with 404/410 or a 301/308 redirect, every copy of it is deleted.
 
 ## Preloading on a CPU-limited server
 
@@ -93,7 +95,9 @@ WP-Cron runs the preloader at most every minute (with `DISABLE_WP_CRON` and a 5-
 * * * * * cd /path/to/wordpress && wp onwebs-cache preload --run --time=55 --quiet >/dev/null 2>&1
 ```
 
-While the timer is active, WP-Cron only does housekeeping, so the two never run at the same time. Order: purged pages (always, unless the load is above 150% of the CPUs), purged pagination, never-cached pages, then pages older than *Refresh pages older than* (default 20 h — keeps WordPress nonces in forms valid). Lower priorities wait while visitors are active (20 s after the last uncached page view), build one page per run when the load is above 75% of the CPUs, and stop after a build slower than 8 s.
+While the timer is active, WP-Cron only does housekeeping, so the two never run at the same time. Order: purged pages (always, unless the load is above 150% of the CPUs), purged pagination, never-cached pages, then pages older than *Refresh pages older than* (default 20 h — keeps WordPress nonces in forms valid). Purged pages are built back to back up to *Pages rebuilt immediately* per run, then paced like the rest (so a bulk price sync cannot monopolise the CPU). Purged pagination is not held back by visitors (its stale copies would expire). Never-cached and refresh pages wait while visitors are active (20 s after the last uncached page view) except one page per run; all paced work builds one page per run when the load is above 75% of the CPUs and stops after a build slower than 8 s. Entries are claimed one at a time; an entry interrupted by a fatal error is put back.
+
+`wp onwebs-cache status` checks that the cache folder is writable by the current user and shows the last write error. Run WP-CLI as the web server user; when it runs as root, new cache folders and markers are handed over to the owner of the cache folder.
 
 Set *Loopback IP* to `127.0.0.1` so rebuild and preload requests do not go through the CDN or public DNS (nginx must answer the site's name on 127.0.0.1:443).
 
@@ -101,12 +105,12 @@ Set *Loopback IP* to `127.0.0.1` so rebuild and preload requests do not go throu
 
 With *Serve cached pages to visitors with a cart* on (default), the WooCommerce cart cookies no longer bypass the cache. Pages built while such a visitor reaches PHP are never stored, so cached HTML is always built without any visitor cookie. Requirements:
 
-- The theme must update the mini-cart through WooCommerce cart fragments (most do). Elements rendered on the server per visitor (cart count without fragments, "recently viewed", wishlist counters) show the anonymous version.
+- The theme must update the mini-cart through WooCommerce cart fragments (most do). Elements rendered on the server per visitor (cart count without fragments, "recently viewed", wishlist counters) show the anonymous version. Requests carrying `woocommerce_recently_viewed` are served cached pages but never stored (filter `onwebs_cache_no_store_cookies`).
 - Anonymous page views must not set cookies (`curl -sI https://example.com/ | grep -i set-cookie`), and cookies listed in *Bypass cookies* (e.g. `digits`, `otino_session`) must not be set for every guest — otherwise nobody is served from cache.
 
 ## Replacing WP Rocket
 
-1. `wp onwebs-cache import-wp-rocket --dry-run`, then without `--dry-run`. It copies `cache_reject_uri`, `cache_reject_cookies`, `cache_ignored_parameters`, `do_caching_mobile_files` and the lifespan, and warns about settings that have no equivalent (`cache_query_strings`, `cache_logged_user`). WP Rocket itself is not touched.
+1. `wp onwebs-cache import-wp-rocket --dry-run`, then without `--dry-run`. It copies `cache_reject_uri` (percent-encoded entries are decoded; plain entries become exact-path regexes and regexes stay anchored, as WP Rocket matches them), `cache_reject_cookies`, `cache_ignored_parameters` and the mobile setting (a separate mobile cache only when both *cache for mobile* and *separate cache files* were on). The lifespan is copied only with `--with-lifespan`; `cache_query_strings` become ignored parameters only with `--query-strings-as-ignored` (otherwise such requests are full PHP builds). Cached pages that the new exclusions cover are deleted. On nginx, regenerate and reload the snippet afterwards. WP Rocket itself is not touched.
 2. Deactivate WP Rocket. Make sure `wp-content/advanced-cache.php` (WP Rocket's drop-in) is gone and remove `define('WP_CACHE', true)` from `wp-config.php` if nothing else needs it. Delete `wp-content/cache/wp-rocket` and remove any `rocket-nginx` include from the nginx configuration — otherwise nginx keeps serving old WP Rocket files.
 3. **File optimisation**: OnWebs Cache deliberately does not minify or combine CSS/JS. Use **Perfmatters** (or Autoptimize / Asset CleanUp) for minify CSS/JS, delay JavaScript and remove unused CSS. Never enable two minifiers.
 
@@ -120,6 +124,11 @@ With *Serve cached pages to visitors with a cart* on (default), the WooCommerce 
 | `onwebs_cache_excluded_uri_regex` | filter | Built-in "never cache" URI regexes. |
 | `onwebs_cache_mobile_regex` | filter | Mobile user-agent regex (separate mobile cache). |
 | `onwebs_cache_allowed_set_cookies` | filter | Cookies a page may set and still be stored (default `woocommerce_recently_viewed`). |
+| `onwebs_cache_no_store_cookies` | filter | Request cookies (name prefix) whose pages are served from cache but never stored (default `woocommerce_recently_viewed`). |
+| `onwebs_cache_purge_all_stale` | filter | Keep stale copies on a purge-all (`$stale`, `$explicit`). |
+| `onwebs_cache_preload_urgent_burst` | filter | Purged pages built back to back per preload run (default *Pages rebuilt immediately*). |
+| `onwebs_cache_purge_upsell_referrers` | filter | Also purge product pages listing a changed product as an upsell (default true). |
+| `onwebs_cache_fire_timeout` | filter | Seconds a fire-and-forget rebuild may delay a response without `fastcgi_finish_request` (default 0.1). |
 | `onwebs_cache_allowed_hosts` | filter | Host names that may create cache entries (default: home URL host and its www twin). |
 | `onwebs_cache_sitemap_urls` | filter | URLs discovered from sitemaps. |
 | `onwebs_cache_stale_max_age` | filter | Maximum age of a stale copy in seconds. |
@@ -166,7 +175,10 @@ GPL-2.0-or-later.
 - **پاک‌سازی هوشمند ووکامرس**: سفارش، تغییر وضعیت موجودی، تغییر قیمت (حتی فروش زمان‌بندی‌شده و درون‌ریزی)، ذخیره‌ی محصول و متغیر، و تغییر دسته‌ها فقط صفحه‌های مرتبط را تازه می‌کنند: محصول، دسته‌ها و والدهایشان با صفحه‌های `/page/N/`، فروشگاه و صفحه‌ی اصلی.
 - **پیش‌بارگذاری با اولویت**: اول صفحه‌های پاک‌شده، بعد صفحه‌هایی که هنوز کش نشده‌اند، بعد قدیمی‌ترها. آدرس‌ها از نوشته‌ها، دسته‌ها، صفحه‌بندی دسته‌ها و نقشه‌ی سایت (Rank Math / Yoast / وردپرس) جمع می‌شوند. وقتی بازدیدکننده روی سایت است یا CPU شلوغ است، کارهای کم‌اهمیت صبر می‌کنند.
 - **فایل‌های فشرده‌ی آماده (`.gz`)** برای `gzip_static` در nginx.
-- **انتقال از WP Rocket**: دستور `wp onwebs-cache import-wp-rocket` تنظیمات (آدرس‌ها و کوکی‌های مستثنا، پارامترها، موبایل و طول عمر کش) را منتقل می‌کند؛ خود WP Rocket را غیرفعال نمی‌کند.
+- **انتقال از WP Rocket**: دستور `wp onwebs-cache import-wp-rocket` تنظیمات (آدرس‌های مستثنا به‌صورت رمزگشایی‌شده و با همان تطبیق WP Rocket، کوکی‌ها، پارامترها و موبایل) را منتقل می‌کند؛ طول عمر کش فقط با `--with-lifespan` منتقل می‌شود. خود WP Rocket را غیرفعال نمی‌کند.
+- **حذف فوری صفحه‌های حذف‌شده**: پیش‌نویس، زباله‌دان، حذف یا تغییر نامک محصول، صفحه‌ی آدرس قبلی را بلافاصله از کش پاک می‌کند.
+- **پاک‌سازی خودکار کامل** (به‌روزرسانی افزونه/قالب/هسته، تنظیمات ووکامرس) صفحه‌ها را به‌صورت نسخه‌ی قدیمی نگه می‌دارد تا بازسازی شوند؛ فقط دکمه‌ی «پاک‌سازی همه» همه‌چیز را حذف می‌کند.
+- صفحه‌هایی که با پارامترهای ردیابی (`utm_*`، `gclid` و …) باز می‌شوند از کش داده می‌شوند ولی ذخیره نمی‌شوند.
 - بهینه‌سازی‌های اختیاری (موارد پرریسک به‌طور پیش‌فرض خاموش): defer جاوااسکریپت با API خود وردپرس، lazy-load تصاویر، cart-fragments هوشمند، غیرفعال‌کردن ایموجی، محدودکردن Heartbeat.
 
 ### پیش‌بارگذاری با کران سیستم (پیشنهادی برای فروشگاه‌های پربازدید)
@@ -178,6 +190,8 @@ GPL-2.0-or-later.
 ```
 
 گزینه‌ی «IP لوپ‌بک» را روی `127.0.0.1` بگذارید تا درخواست‌های بازسازی از CDN عبور نکنند.
+
+دستور `wp onwebs-cache status` بررسی می‌کند که پوشه‌ی کش برای کاربر فعلی قابل نوشتن باشد. اگر WP-CLI با root اجرا شود، پوشه‌ها و فایل‌های جدید کش به مالک پوشه‌ی کش واگذار می‌شوند.
 
 ### هدر `X-OnWebs-Cache`
 

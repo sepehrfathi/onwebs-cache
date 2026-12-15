@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OnWebs Cache 1.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 00:29+0330\n"
+"POT-Creation-Date: 2026-12-16 00:54+0330\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: includes/class-admin.php:52 includes/class-admin.php:357
+#: includes/class-admin.php:52 includes/class-admin.php:362
 msgid "OnWebs Cache"
 msgstr ""
 
@@ -29,7 +29,7 @@ msgstr ""
 msgid "Cache"
 msgstr ""
 
-#: includes/class-admin.php:86 includes/class-admin.php:363
+#: includes/class-admin.php:86 includes/class-admin.php:368
 msgid "Purge all pages"
 msgstr ""
 
@@ -37,7 +37,7 @@ msgstr ""
 msgid "Purge this page"
 msgstr ""
 
-#: includes/class-admin.php:106 includes/class-admin.php:364
+#: includes/class-admin.php:106 includes/class-admin.php:369
 msgid "Preload all pages"
 msgstr ""
 
@@ -89,189 +89,200 @@ msgstr ""
 
 #: includes/class-admin.php:208
 msgid ""
-"The nginx snippet was not detected, so cached pages are not being served."
+"Pages cannot be stored in the cache folder, so every visit is built by PHP."
 msgstr ""
 
 #: includes/class-admin.php:208
+msgid ""
+"Make the folder writable by the web server user (and never run WP-CLI as "
+"root)."
+msgstr ""
+
+#: includes/class-admin.php:213
+msgid ""
+"The nginx snippet was not detected, so cached pages are not being served."
+msgstr ""
+
+#: includes/class-admin.php:213
 msgid "Open the server settings."
 msgstr ""
 
-#: includes/class-admin.php:211
+#: includes/class-admin.php:216
 msgid ""
 "The .htaccess rules are missing or outdated, so cached pages are not being "
 "served."
 msgstr ""
 
-#: includes/class-admin.php:211
+#: includes/class-admin.php:216
 msgid "Open settings and save to fix it."
 msgstr ""
 
 #. translators: %s plugin file
-#: includes/class-admin.php:216
+#: includes/class-admin.php:221
 #, php-format
 msgid "Another page-cache plugin is active (%s). Run only one page cache."
 msgstr ""
 
-#: includes/class-admin.php:234
+#: includes/class-admin.php:239
 msgid "Enabled"
 msgstr ""
 
 #. translators: 1: pages, 2: size
-#: includes/class-admin.php:308
+#: includes/class-admin.php:313
 #, php-format
 msgid "Cached pages: %1$s (%2$s)"
 msgstr ""
 
 #. translators: %s: count
-#: includes/class-admin.php:314
+#: includes/class-admin.php:319
 #, php-format
 msgid "Stale copies: %s"
 msgstr ""
 
 #. translators: 1: urgent, 2: secondary, 3: missing, 4: refresh
-#: includes/class-admin.php:319
+#: includes/class-admin.php:324
 #, php-format
 msgid "Queue: urgent %1$s, pagination %2$s, missing %3$s, refresh %4$s"
 msgstr ""
 
-#: includes/class-admin.php:327
+#: includes/class-admin.php:332
 msgid "nginx:"
 msgstr ""
 
-#: includes/class-admin.php:327 includes/class-admin.php:329
+#: includes/class-admin.php:332 includes/class-admin.php:334
 msgid "OK"
 msgstr ""
 
-#: includes/class-admin.php:327
+#: includes/class-admin.php:332
 msgid "not tested"
 msgstr ""
 
-#: includes/class-admin.php:329
+#: includes/class-admin.php:334
 msgid ".htaccess rules:"
 msgstr ""
 
-#: includes/class-admin.php:329
+#: includes/class-admin.php:334
 msgid "missing"
 msgstr ""
 
 #. translators: 1: time ago, 2: pages
-#: includes/class-admin.php:334
+#: includes/class-admin.php:339
 #, php-format
 msgid "Last preload run: %1$s ago, %2$d pages warmed"
 msgstr ""
 
 #. translators: %s: time ago
-#: includes/class-admin.php:342
+#: includes/class-admin.php:347
 #, php-format
 msgid "System timer (WP-CLI) last ran %s ago"
 msgstr ""
 
-#: includes/class-admin.php:360
+#: includes/class-admin.php:365
 msgid "Status"
 msgstr ""
 
-#: includes/class-admin.php:366
+#: includes/class-admin.php:371
 msgid "Import WP Rocket settings"
 msgstr ""
 
-#: includes/class-admin.php:371
+#: includes/class-admin.php:376
 msgid "WP Rocket setting"
 msgstr ""
 
-#: includes/class-admin.php:371
+#: includes/class-admin.php:376
 msgid "WP Rocket value"
 msgstr ""
 
-#: includes/class-admin.php:371
+#: includes/class-admin.php:376
 msgid "OnWebs value"
 msgstr ""
 
-#: includes/class-admin.php:371
+#: includes/class-admin.php:376
 msgid "Action"
 msgstr ""
 
-#: includes/class-admin.php:386 includes/class-admin.php:389
+#: includes/class-admin.php:391 includes/class-admin.php:394
 msgid "Page cache"
 msgstr ""
 
-#: includes/class-admin.php:389
+#: includes/class-admin.php:394
 msgid ""
 "Anonymous visitors get a static HTML copy served directly by the web server."
 msgstr ""
 
-#: includes/class-admin.php:390
+#: includes/class-admin.php:395
 msgid "Home page"
 msgstr ""
 
-#: includes/class-admin.php:391
+#: includes/class-admin.php:396
 msgid "Posts, pages and products"
 msgstr ""
 
-#: includes/class-admin.php:392
+#: includes/class-admin.php:397
 msgid "Categories, shop and archives"
 msgstr ""
 
-#: includes/class-admin.php:393
+#: includes/class-admin.php:398
 msgid "Never cache paths"
 msgstr ""
 
-#: includes/class-admin.php:393
+#: includes/class-admin.php:398
 msgid ""
 "One URL path prefix per line, e.g. /landing/. Cart, checkout, account, "
 "search and logged-in users are always excluded."
 msgstr ""
 
-#: includes/class-admin.php:394
+#: includes/class-admin.php:399
 msgid "Never cache (regular expressions)"
 msgstr ""
 
-#: includes/class-admin.php:394
+#: includes/class-admin.php:399
 msgid ""
 "One regular expression per line, matched case-insensitively against the "
 "decoded path, e.g. ^/product/gift-card. Lines with spaces or quotes are "
 "ignored."
 msgstr ""
 
-#: includes/class-admin.php:395
+#: includes/class-admin.php:400
 msgid "Bypass cookies"
 msgstr ""
 
-#: includes/class-admin.php:395
+#: includes/class-admin.php:400
 msgid ""
 "Visitors carrying one of these cookies (part of the name is enough) always "
 "get a fresh page. Logged-in, password and comment-author cookies are always "
 "included."
 msgstr ""
 
-#: includes/class-admin.php:396
+#: includes/class-admin.php:401
 msgid "Ignored query parameters"
 msgstr ""
 
-#: includes/class-admin.php:396
+#: includes/class-admin.php:401
 msgid ""
 "Tracking parameters that do not change the page; such requests are still "
 "served from cache. Remove \"ref\" if an affiliate plugin uses it."
 msgstr ""
 
-#: includes/class-admin.php:397
+#: includes/class-admin.php:402
 msgid "Browser caching and compression"
 msgstr ""
 
-#: includes/class-admin.php:397
+#: includes/class-admin.php:402
 msgid ""
 "Long expiry headers for images, fonts, CSS and JS; gzip for text (Apache/"
 "LiteSpeed only)."
 msgstr ""
 
-#: includes/class-admin.php:401
+#: includes/class-admin.php:406
 msgid "Shoppers & stale cache"
 msgstr ""
 
-#: includes/class-admin.php:404
+#: includes/class-admin.php:409
 msgid "Serve cached pages to visitors with a cart"
 msgstr ""
 
-#: includes/class-admin.php:404
+#: includes/class-admin.php:409
 msgid ""
 "Like WP Rocket: visitors with items in the cart get cached pages and the "
 "mini-cart is filled by WooCommerce cart fragments. Pages built for them are "
@@ -279,247 +290,250 @@ msgid ""
 "cart fragments."
 msgstr ""
 
-#: includes/class-admin.php:405
+#: includes/class-admin.php:410
 msgid "Serve the old copy while rebuilding"
 msgstr ""
 
-#: includes/class-admin.php:405
+#: includes/class-admin.php:410
 msgid ""
 "When a page is purged, its previous copy is served for a short time while "
 "the new one is built, so nobody waits for a build."
 msgstr ""
 
-#: includes/class-admin.php:406
+#: includes/class-admin.php:411
 msgid "Maximum age of an old copy (minutes)"
 msgstr ""
 
-#: includes/class-admin.php:406
+#: includes/class-admin.php:411
 msgid "Older copies are deleted. Default 10."
 msgstr ""
 
-#: includes/class-admin.php:407
+#: includes/class-admin.php:412
 msgid "Keep old copies on \"purge all\""
 msgstr ""
 
-#: includes/class-admin.php:407
+#: includes/class-admin.php:412
 msgid ""
-"On a big site most pages still become misses after the maximum age above."
+"For the \"Purge all pages\" button and saving settings that change the HTML. "
+"Automatic purges (plugin, theme and core updates, WooCommerce and theme "
+"settings) always keep old copies while pages are rebuilt. On a big site most "
+"pages still become misses after the maximum age above."
 msgstr ""
 
-#: includes/class-admin.php:408
+#: includes/class-admin.php:413
 msgid "Rebuild purged pages immediately"
 msgstr ""
 
-#: includes/class-admin.php:408
+#: includes/class-admin.php:413
 msgid ""
 "Right after a product is saved or an order changes stock, the product, home, "
 "shop and category pages are rebuilt in the background of that request."
 msgstr ""
 
-#: includes/class-admin.php:409
+#: includes/class-admin.php:414
 msgid "Pages rebuilt immediately per change"
 msgstr ""
 
-#: includes/class-admin.php:409
+#: includes/class-admin.php:414
 msgid ""
 "Each rebuild keeps one PHP worker busy for a few seconds. Use 2 on small PHP-"
 "FPM pools."
 msgstr ""
 
-#: includes/class-admin.php:410
+#: includes/class-admin.php:415
 msgid "Purge listings when only the stock quantity changes"
 msgstr ""
 
-#: includes/class-admin.php:410
+#: includes/class-admin.php:415
 msgid ""
 "Off: an order only refreshes the product page (listings are refreshed when "
 "stock status or price changes). Turn on if your listings show quantities."
 msgstr ""
 
-#: includes/class-admin.php:414
+#: includes/class-admin.php:419
 msgid "Server"
 msgstr ""
 
-#: includes/class-admin.php:417
+#: includes/class-admin.php:422
 msgid "Precompressed files"
 msgstr ""
 
-#: includes/class-admin.php:417
+#: includes/class-admin.php:422
 msgid ""
 "Also store index.html.gz so nginx (gzip_static) and Apache serve compressed "
 "pages without CPU."
 msgstr ""
 
-#: includes/class-admin.php:418
+#: includes/class-admin.php:423
 msgid "Separate mobile cache"
 msgstr ""
 
-#: includes/class-admin.php:418
+#: includes/class-admin.php:423
 msgid ""
 "Only for themes that print different HTML for phones (wp_is_mobile). Most "
 "responsive themes do not need it."
 msgstr ""
 
-#: includes/class-admin.php:419
+#: includes/class-admin.php:424
 msgid "Loopback IP"
 msgstr ""
 
-#: includes/class-admin.php:419
+#: includes/class-admin.php:424
 msgid ""
 "Rebuild and preload requests connect to this IP instead of the public DNS "
 "(e.g. 127.0.0.1), so they skip the CDN. Leave empty to use DNS."
 msgstr ""
 
-#: includes/class-admin.php:422
+#: includes/class-admin.php:427
 msgid "nginx configuration"
 msgstr ""
 
-#: includes/class-admin.php:425
+#: includes/class-admin.php:430
 msgid ""
 "This site runs on nginx, which ignores .htaccess. Ask the server owner to "
 "add this configuration and reload nginx; the plugin never writes nginx "
 "files. It mirrors the rules above: copy it again after changing them."
 msgstr ""
 
-#: includes/class-admin.php:427
+#: includes/class-admin.php:432
 msgid "Only needed on nginx (this site uses .htaccess)."
 msgstr ""
 
-#: includes/class-admin.php:431
+#: includes/class-admin.php:436
 msgid "Test: is the cache served by the web server?"
 msgstr ""
 
-#: includes/class-admin.php:436 includes/class-admin.php:439
+#: includes/class-admin.php:441 includes/class-admin.php:444
 msgid "Preload"
 msgstr ""
 
-#: includes/class-admin.php:439
+#: includes/class-admin.php:444
 msgid ""
 "Visit every product, page, post and category in the background so visitors "
 "never wait for a page to be built."
 msgstr ""
 
-#: includes/class-admin.php:440
+#: includes/class-admin.php:445
 msgid "Rebuild after purge"
 msgstr ""
 
-#: includes/class-admin.php:440
+#: includes/class-admin.php:445
 msgid "Queue pages right after they are purged by an edit, order or comment."
 msgstr ""
 
-#: includes/class-admin.php:441
+#: includes/class-admin.php:446
 msgid "Pages per minute"
 msgstr ""
 
-#: includes/class-admin.php:441
+#: includes/class-admin.php:446
 msgid ""
 "For WP-Cron runs. A system timer (wp onwebs-cache preload --run) works "
 "through the queue as fast as the server allows."
 msgstr ""
 
-#: includes/class-admin.php:442
+#: includes/class-admin.php:447
 msgid "Read XML sitemaps"
 msgstr ""
 
-#: includes/class-admin.php:442
+#: includes/class-admin.php:447
 msgid ""
 "Once a day, also queue the URLs listed in the Rank Math, Yoast or WordPress "
 "sitemap."
 msgstr ""
 
-#: includes/class-admin.php:443
+#: includes/class-admin.php:448
 msgid "Listing pages to preload"
 msgstr ""
 
-#: includes/class-admin.php:443
+#: includes/class-admin.php:448
 msgid "Pages 2..N of every category and the shop (0 = only the first page)."
 msgstr ""
 
-#: includes/class-admin.php:444
+#: includes/class-admin.php:449
 msgid "Refresh pages older than (hours)"
 msgstr ""
 
-#: includes/class-admin.php:444
+#: includes/class-admin.php:449
 msgid ""
 "Re-render old pages in place when the server is idle, so security tokens in "
 "forms stay valid. Keep it under 24. 0 = off."
 msgstr ""
 
-#: includes/class-admin.php:445
+#: includes/class-admin.php:450
 msgid "Lifetime (hours)"
 msgstr ""
 
-#: includes/class-admin.php:445
+#: includes/class-admin.php:450
 msgid ""
 "0 = never (purges keep pages fresh). Otherwise pages are re-rendered in "
 "place after this many hours."
 msgstr ""
 
-#: includes/class-admin.php:449
+#: includes/class-admin.php:454
 msgid "Front-end optimisation"
 msgstr ""
 
-#: includes/class-admin.php:452
+#: includes/class-admin.php:457
 msgid "Defer JavaScript"
 msgstr ""
 
-#: includes/class-admin.php:452
+#: includes/class-admin.php:457
 msgid ""
 "Uses the WordPress script-loading API, which only defers scripts where it is "
 "safe. Leave off if another plugin optimises JavaScript."
 msgstr ""
 
-#: includes/class-admin.php:453
+#: includes/class-admin.php:458
 msgid "Do not defer (script handles)"
 msgstr ""
 
-#: includes/class-admin.php:454
+#: includes/class-admin.php:459
 msgid "Lazy-load images and iframes"
 msgstr ""
 
-#: includes/class-admin.php:455
+#: includes/class-admin.php:460
 msgid "Skip first images"
 msgstr ""
 
-#: includes/class-admin.php:455
+#: includes/class-admin.php:460
 msgid "Images at the top of the page load immediately."
 msgstr ""
 
-#: includes/class-admin.php:456
+#: includes/class-admin.php:461
 msgid "Smart cart fragments"
 msgstr ""
 
-#: includes/class-admin.php:456
+#: includes/class-admin.php:461
 msgid ""
 "Skip the WooCommerce cart refresh request while the cart is empty. Has no "
 "effect while cart visitors are served from cache (they need the fragments "
 "script)."
 msgstr ""
 
-#: includes/class-admin.php:457
+#: includes/class-admin.php:462
 msgid "Disable emoji script"
 msgstr ""
 
-#: includes/class-admin.php:458
+#: includes/class-admin.php:463
 msgid "Limit Heartbeat"
 msgstr ""
 
-#: includes/class-admin.php:458
+#: includes/class-admin.php:463
 msgid "Off for visitors, every 60 seconds in the dashboard."
 msgstr ""
 
-#: includes/class-admin.php:459
+#: includes/class-admin.php:464
 msgid "Remove jQuery Migrate"
 msgstr ""
 
-#: includes/class-admin.php:459
+#: includes/class-admin.php:464
 msgid "Only if no plugin needs old jQuery APIs (check the browser console)."
 msgstr ""
 
-#: includes/class-admin.php:460
+#: includes/class-admin.php:465
 msgid "Minify HTML"
 msgstr ""
 
-#: includes/class-migrate.php:196
+#: includes/class-migrate.php:256
 msgid "No WP Rocket settings found (option wp_rocket_settings)."
 msgstr ""

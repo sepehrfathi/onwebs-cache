@@ -21,6 +21,7 @@ final class OnWebs_Cache_Storage {
 	const FILE       = 'index.html';
 	const PURGED     = '.purged';
 	const PURGED_ALL = '.purged-all';
+	const ERROR      = 'onwebs_cache_write_error';
 
 	/**
 	 * Rules of the cache folder's own .htaccess.
@@ -60,15 +61,37 @@ final class OnWebs_Cache_Storage {
 	 */
 	public static function ensure_dir() {
 		if ( ! is_dir( ONWEBS_CACHE_DIR ) ) {
+			$parent = dirname( ONWEBS_CACHE_DIR );
+			$fresh  = ! is_dir( $parent );
 			wp_mkdir_p( ONWEBS_CACHE_DIR );
+			// Created by root (WP-CLI): give it to the owner of wp-content (the web server user).
+			if ( function_exists( 'posix_geteuid' ) && 0 === posix_geteuid() && defined( 'WP_CONTENT_DIR' ) && is_dir( WP_CONTENT_DIR ) ) {
+				$uid = (int) @fileowner( WP_CONTENT_DIR ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+				$gid = (int) @filegroup( WP_CONTENT_DIR ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+				if ( $uid > 0 ) {
+					foreach ( $fresh ? array( $parent, ONWEBS_CACHE_DIR ) : array( ONWEBS_CACHE_DIR ) as $d ) {
+						@chown( $d, $uid ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+						@chgrp( $d, $gid ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+					}
+					clearstatcache();
+				}
+			}
+		}
+		if ( ! is_writable( ONWEBS_CACHE_DIR ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+			return;
 		}
 		$rules = self::dir_htaccess();
 		$file  = ONWEBS_CACHE_DIR . '/.htaccess';
 		if ( ! is_file( $file ) || file_get_contents( $file ) !== $rules ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
-			@file_put_contents( $file, $rules ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+			$new = ! is_file( $file );
+			if ( @file_put_contents( $file, $rules ) && $new ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+				self::fix_owner( $file );
+			}
 		}
 		if ( ! is_file( ONWEBS_CACHE_DIR . '/index.php' ) ) {
-			@file_put_contents( ONWEBS_CACHE_DIR . '/index.php', "<?php\n// Silence is golden.\n" ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+			if ( @file_put_contents( ONWEBS_CACHE_DIR . '/index.php', "<?php\n// Silence is golden.\n" ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+				self::fix_owner( ONWEBS_CACHE_DIR . '/index.php' );
+			}
 		}
 	}
 
@@ -173,14 +196,202 @@ final class OnWebs_Cache_Storage {
 	 * @param string $file Marker path.
 	 */
 	private static function mark( $file ) {
-		@file_put_contents( $file, sprintf( '%.6F', microtime( true ) ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+		$new = ! file_exists( $file );
+		if ( false === @file_put_contents( $file, sprintf( '%.6F', microtime( true ) ) ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+			self::note_error( 'cannot write purge marker ' . self::rel( dirname( $file ) ) . '/' . basename( $file ) );
+		} elseif ( $new ) {
+			self::fix_owner( $file );
+		}
+	}
+
+	/**
+	 * Owner (uid, gid) of the cache root, or null when unknown.
+	 *
+	 * @return int[]|null
+	 */
+	private static function root_owner() {
+		static $owner = null;
+		if ( null === $owner && is_dir( ONWEBS_CACHE_DIR ) ) {
+			$uid = @fileowner( ONWEBS_CACHE_DIR ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			$gid = @filegroup( ONWEBS_CACHE_DIR ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			if ( false !== $uid && false !== $gid ) {
+				$owner = array( (int) $uid, (int) $gid );
+			}
+		}
+		return $owner;
+	}
+
+	/**
+	 * Whether this process runs as another user than the owner of the cache folder
+	 * (e.g. WP-CLI run as root while PHP-FPM runs as www-data).
+	 *
+	 * @return bool
+	 */
+	public static function foreign_user() {
+		if ( ! function_exists( 'posix_geteuid' ) ) {
+			return false;
+		}
+		$owner = self::root_owner();
+		return null !== $owner && posix_geteuid() !== $owner[0];
+	}
+
+	/**
+	 * Hand a file or folder created by root (WP-CLI, system timer) over to the owner of the
+	 * cache folder, so the PHP-FPM user can still replace it.
+	 *
+	 * @param string $path Path.
+	 */
+	private static function fix_owner( $path ) {
+		if ( ! self::foreign_user() ) {
+			return;
+		}
+		$owner = self::root_owner();
+		if ( 0 === posix_geteuid() ) {
+			@chown( $path, $owner[0] ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+			@chgrp( $path, $owner[1] ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+		} else {
+			// Another non-root user cannot chown: at least let the owner write to it.
+			@chmod( $path, is_dir( $path ) ? 0777 : 0666 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+		}
+	}
+
+	/**
+	 * Create a cache folder (and missing parents) owned like the cache root.
+	 *
+	 * @param string $dir Folder inside ONWEBS_CACHE_DIR.
+	 * @return bool
+	 */
+	private static function make_dir( $dir ) {
+		if ( is_dir( $dir ) ) {
+			return true;
+		}
+		$missing = array();
+		$d       = $dir;
+		while ( '' !== $d && ! is_dir( $d ) && strlen( $d ) > strlen( ONWEBS_CACHE_DIR ) ) {
+			$missing[] = $d;
+			$d         = dirname( $d );
+		}
+		if ( ! wp_mkdir_p( $dir ) ) {
+			self::note_error( 'cannot create folder ' . self::rel( $dir ) );
+			return false;
+		}
+		foreach ( array_reverse( $missing ) as $m ) {
+			self::fix_owner( $m );
+		}
+		return true;
+	}
+
+	/**
+	 * Remember (at most once an hour) that the cache folder could not be written.
+	 *
+	 * @param string $what Message.
+	 */
+	public static function note_error( $what ) {
+		static $done = false;
+		if ( $done || ! function_exists( 'get_transient' ) ) {
+			return;
+		}
+		$done = true;
+		if ( ! get_transient( self::ERROR ) ) {
+			set_transient(
+				self::ERROR,
+				array(
+					'time' => time(),
+					'what' => (string) $what,
+				),
+				HOUR_IN_SECONDS
+			);
+			if ( function_exists( 'error_log' ) ) {
+				error_log( 'OnWebs Cache: ' . $what ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+			}
+		}
+	}
+
+	/**
+	 * Last write problem (null when none in the last hour).
+	 *
+	 * @return array|null array( 'time' => int, 'what' => string ).
+	 */
+	public static function last_error() {
+		$e = function_exists( 'get_transient' ) ? get_transient( self::ERROR ) : false;
+		return is_array( $e ) ? $e : null;
+	}
+
+	/**
+	 * Check that the web server user can write the cache folder.
+	 *
+	 * @return string '' when fine, otherwise the problem.
+	 */
+	public static function writable_problem() {
+		if ( ! is_dir( ONWEBS_CACHE_DIR ) ) {
+			self::ensure_dir();
+		}
+		if ( ! is_dir( ONWEBS_CACHE_DIR ) ) {
+			return 'the cache folder ' . ONWEBS_CACHE_DIR . ' does not exist and cannot be created';
+		}
+		if ( ! is_writable( ONWEBS_CACHE_DIR ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+			return 'the cache folder ' . ONWEBS_CACHE_DIR . ' is not writable';
+		}
+		$probe = ONWEBS_CACHE_DIR . '/.probe-' . getmypid() . '.tmp';
+		if ( false === @file_put_contents( $probe, '1' ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+			return 'a test file could not be written in ' . ONWEBS_CACHE_DIR;
+		}
+		@unlink( $probe ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+		if ( function_exists( 'posix_geteuid' ) && self::foreign_user() ) {
+			$owner = self::root_owner();
+			return sprintf( 'this process runs as uid %d but the cache folder belongs to uid %d: run WP-CLI as the web server user (sudo -u ...)', posix_geteuid(), $owner[0] );
+		}
+		return '';
+	}
+
+	/**
+	 * Latest purge time that concerns a folder: its own marker, the purge-all marker and, for a
+	 * /page/N/ folder, the marker of its listing (a purge of the listing covers pagination folders
+	 * that did not exist yet when it ran).
+	 *
+	 * @param string $dir Folder.
+	 * @return float
+	 */
+	public static function purged_at_for_build( $dir ) {
+		$t     = self::purged_at( $dir );
+		$pbase = self::pagination_base();
+		if ( preg_match( '#^(.+)/' . preg_quote( $pbase, '#' ) . '/\d+$#', $dir, $m ) && is_file( $m[1] . '/' . self::PURGED ) ) {
+			$t = max( $t, self::purged_at( $m[1] ) );
+		}
+		return $t;
+	}
+
+	/**
+	 * Pagination base ("page").
+	 *
+	 * @return string
+	 */
+	private static function pagination_base() {
+		$base = 'pagination_base';
+		return isset( $GLOBALS['wp_rewrite'] ) && is_object( $GLOBALS['wp_rewrite'] ) && ! empty( $GLOBALS['wp_rewrite']->$base ) ? (string) $GLOBALS['wp_rewrite']->$base : 'page';
+	}
+
+	/**
+	 * A build was overtaken by a purge: rebuild it again (right after this request when possible).
+	 *
+	 * @param string $rel Folder relative to the cache root.
+	 */
+	private static function requeue( $rel ) {
+		$url = self::url_from_rel( $rel );
+		if ( class_exists( 'OnWebs_Cache_Rebuild' ) && function_exists( 'add_action' ) ) {
+			OnWebs_Cache_Rebuild::schedule( $url, 0, true );
+		} elseif ( class_exists( 'OnWebs_Cache_Queue' ) ) {
+			OnWebs_Cache_Queue::add( array( $url ), OnWebs_Cache_Queue::P_URGENT );
+		}
 	}
 
 	/**
 	 * Write a page atomically (plus its .gz) and drop the stale copy.
 	 *
 	 * The write is discarded when the folder (or the whole cache) was purged after the
-	 * build started: the HTML may show an old price or stock. The URL is queued again.
+	 * build started: the HTML may show an old price or stock. The purge check runs again after
+	 * the file is in place, so a purge that lands while the file is written is not lost either.
+	 * The URL is rebuilt again.
 	 *
 	 * @param string $dir         Folder from dir_for().
 	 * @param string $html        Page.
@@ -200,13 +411,12 @@ final class OnWebs_Cache_Storage {
 		if ( ! is_file( ONWEBS_CACHE_DIR . '/.htaccess' ) ) {
 			self::ensure_dir();
 		}
-		if ( ! is_dir( $dir ) && ! wp_mkdir_p( $dir ) ) {
+		if ( ! self::make_dir( $dir ) ) {
 			return false;
 		}
-		if ( $build_start > 0 && self::purged_at( $dir ) >= (float) $build_start ) {
-			if ( class_exists( 'OnWebs_Cache_Queue' ) ) {
-				OnWebs_Cache_Queue::add( array( self::url_from_rel( $rel ) ), OnWebs_Cache_Queue::P_URGENT );
-			}
+		$build_start = (float) $build_start;
+		if ( $build_start > 0 && self::purged_at_for_build( $dir ) >= $build_start ) {
+			self::requeue( $rel );
 			return false;
 		}
 		$name  = OnWebs_Cache_Rules::file_name( false, $mobile );
@@ -215,13 +425,16 @@ final class OnWebs_Cache_Storage {
 		$tmp   = $dir . '/' . $name . '.' . $uniq . '.tmp';
 		if ( false === @file_put_contents( $tmp, $html ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
 			@unlink( $tmp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+			self::note_error( 'cannot write ' . $rel . '/' . $name );
 			return false;
 		}
+		self::fix_owner( $tmp );
 		$gz_ok = false;
 		if ( OnWebs_Cache_Config::get( 'gzip_files' ) && function_exists( 'gzencode' ) ) {
 			$gz     = gzencode( $html, 6 );
 			$gz_tmp = $dir . '/' . $name . '.gz.' . $uniq . '.tmp';
 			if ( false !== $gz && false !== @file_put_contents( $gz_tmp, $gz ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+				self::fix_owner( $gz_tmp );
 				$gz_ok = @rename( $gz_tmp, $dir . '/' . $name . '.gz' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
 			}
 			if ( ! $gz_ok ) {
@@ -233,14 +446,35 @@ final class OnWebs_Cache_Storage {
 		}
 		if ( ! @rename( $tmp, $dir . '/' . $name ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
 			@unlink( $tmp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+			self::note_error( 'cannot rename into ' . $rel . '/' . $name );
 			return false;
 		}
+		// A purge may have landed between the check above and the rename: the file just put in
+		// place would then hide the purge (its mtime is newer than the purge time).
+		if ( $build_start > 0 && self::purged_at_for_build( $dir ) >= $build_start ) {
+			if ( self::has_stale( $dir ) || ! OnWebs_Cache_Config::get( 'stale_serve' ) ) {
+				self::unlink_pair( $dir . '/' . $name );
+			} else {
+				// Nothing else to show: keep this pre-purge copy as the stale copy.
+				if ( is_file( $dir . '/' . $name . '.gz' ) ) {
+					@rename( $dir . '/' . $name . '.gz', $dir . '/' . $stale . '.gz' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+				}
+				@rename( $dir . '/' . $name, $dir . '/' . $stale ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+				if ( class_exists( 'OnWebs_Cache_Stale' ) && is_file( $dir . '/' . $stale ) ) {
+					OnWebs_Cache_Stale::register( $rel, time() );
+				}
+			}
+			self::requeue( $rel );
+			return false;
+		}
+		$dropped = false;
 		foreach ( array( $stale . '.gz', $stale ) as $f ) {
 			if ( is_file( $dir . '/' . $f ) ) {
 				@unlink( $dir . '/' . $f ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+				$dropped = true;
 			}
 		}
-		if ( class_exists( 'OnWebs_Cache_Stale' ) && ! self::has_stale( $dir ) ) {
+		if ( $dropped && class_exists( 'OnWebs_Cache_Stale' ) && ! self::has_stale( $dir ) ) {
 			OnWebs_Cache_Stale::unregister( $rel );
 		}
 		return true;
@@ -280,8 +514,7 @@ final class OnWebs_Cache_Storage {
 				continue;
 			}
 			$out[] = $d;
-			$base  = 'pagination_base';
-			$pbase = isset( $GLOBALS['wp_rewrite'] ) && is_object( $GLOBALS['wp_rewrite'] ) && ! empty( $GLOBALS['wp_rewrite']->$base ) ? $GLOBALS['wp_rewrite']->$base : 'page';
+			$pbase = self::pagination_base();
 			if ( 'pages' === $mode && is_dir( $d . '/' . $pbase ) ) {
 				foreach ( (array) glob( $d . '/' . $pbase . '/*', GLOB_ONLYDIR ) as $sub ) {
 					if ( preg_match( '/^\d+$/', basename( $sub ) ) ) {
@@ -299,31 +532,71 @@ final class OnWebs_Cache_Storage {
 	 * With stale serving on, the current copy becomes index-stale.html (served while the page
 	 * is rebuilt, at most "stale_max_minutes"); otherwise it is deleted.
 	 *
-	 * @param string      $url  URL.
-	 * @param string|bool $mode 'page' (default) or 'pages' (also its /page/N/ pagination). true = 'pages'.
-	 * @return string[] URLs whose files were affected.
+	 * @param string      $url   URL.
+	 * @param string|bool $mode  'page' (default) or 'pages' (also its /page/N/ pagination). true = 'pages'.
+	 * @param bool|null   $stale Keep a stale copy; null = the "stale_serve" setting, false = delete
+	 *                           (pages that are gone: unpublished, trashed, renamed).
+	 * @return string[] URLs whose folder held a page (fresh or stale): they need a rebuild.
 	 */
-	public static function purge_url( $url, $mode = 'page' ) {
+	public static function purge_url( $url, $mode = 'page', $stale = null ) {
 		if ( true === $mode ) {
 			$mode = 'pages';
 		} elseif ( 'pages' !== $mode ) {
 			$mode = 'page';
 		}
-		$stale = (bool) OnWebs_Cache_Config::get( 'stale_serve' );
+		$gone  = false === $stale;
+		$stale = null === $stale ? (bool) OnWebs_Cache_Config::get( 'stale_serve' ) : (bool) $stale;
 		$out   = array();
+		$reg   = array();
+		$now   = time();
 		foreach ( self::target_dirs( $url, $mode ) as $i => $dir ) {
 			if ( ! is_dir( $dir ) ) {
 				// Not cached yet, but a build may be running: leave a marker so it is not stored.
-				if ( 0 !== $i || ! is_dir( ONWEBS_CACHE_DIR ) || ! OnWebs_Cache_Rules::request_host_allowed( (string) strtok( self::rel( $dir ), '/' ) ) || ! wp_mkdir_p( $dir ) ) {
+				// Only for a page that will exist (a page that is gone needs no marker).
+				if ( 0 !== $i || $gone || ! is_dir( ONWEBS_CACHE_DIR ) || ! OnWebs_Cache_Rules::request_host_allowed( (string) strtok( self::rel( $dir ), '/' ) ) || ! self::make_dir( $dir ) ) {
 					continue;
 				}
 			}
 			self::mark( $dir . '/' . self::PURGED );
-			if ( self::retire_dir( $dir, $stale ) ) {
+			$r = self::retire_dir( $dir, $stale, $now );
+			if ( $r['had'] ) {
 				$out[] = self::url_from_rel( self::rel( $dir ) );
 			}
+			if ( $r['stale'] ) {
+				$reg[] = self::rel( $dir );
+			}
+		}
+		if ( $reg && class_exists( 'OnWebs_Cache_Stale' ) ) {
+			OnWebs_Cache_Stale::register_many( $reg, $now );
 		}
 		return array_values( array_unique( $out ) );
+	}
+
+	/**
+	 * Delete every copy (fresh and stale) of a URL that no longer exists or now redirects.
+	 *
+	 * @param string $url URL.
+	 * @return bool Whether something was deleted.
+	 */
+	public static function delete_url( $url ) {
+		$dir = self::dir_for_url( $url );
+		if ( ! $dir || ! is_dir( $dir ) ) {
+			return false;
+		}
+		$had = false;
+		foreach ( array( false, true ) as $mobile ) {
+			foreach ( array( false, true ) as $st ) {
+				$f = $dir . '/' . OnWebs_Cache_Rules::file_name( $st, $mobile );
+				if ( is_file( $f ) || is_file( $f . '.gz' ) ) {
+					$had = true;
+					self::unlink_pair( $f );
+				}
+			}
+		}
+		if ( $had ) {
+			self::mark( $dir . '/' . self::PURGED );
+		}
+		return $had;
 	}
 
 	/**
@@ -331,17 +604,23 @@ final class OnWebs_Cache_Storage {
 	 *
 	 * @param string $dir   Folder.
 	 * @param bool   $stale Keep as stale.
-	 * @return bool Whether a page existed.
+	 * @param int    $now   Purge time.
+	 * @return array{had:bool,stale:bool} had: a page (fresh, or a stale copy still waiting for its
+	 *                                     rebuild) existed; stale: a stale copy must be registered.
 	 */
-	private static function retire_dir( $dir, $stale ) {
-		$had = false;
-		$now = time();
+	private static function retire_dir( $dir, $stale, $now ) {
+		$had      = false;
+		$register = false;
 		foreach ( array( false, true ) as $mobile ) {
 			$fresh = $dir . '/' . OnWebs_Cache_Rules::file_name( false, $mobile );
 			$old   = $dir . '/' . OnWebs_Cache_Rules::file_name( true, $mobile );
 			if ( ! is_file( $fresh ) ) {
-				if ( ! $stale ) {
-					self::unlink_pair( $old );
+				if ( is_file( $old ) ) {
+					// Purged again before its rebuild finished: still needs an urgent rebuild.
+					$had = true;
+					if ( ! $stale ) {
+						self::unlink_pair( $old );
+					}
 				}
 				continue;
 			}
@@ -354,17 +633,20 @@ final class OnWebs_Cache_Storage {
 				} elseif ( is_file( $old . '.gz' ) ) {
 					@unlink( $old . '.gz' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
 				}
-				@rename( $fresh, $old ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+				if ( ! @rename( $fresh, $old ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+					self::note_error( 'cannot retire ' . self::rel( $dir ) );
+				}
 				@touch( $old, $now ); // phpcs:ignore WordPress.PHP.NoSilencedErrors -- rename keeps the old mtime; the stale age counts from the purge.
+				$register = true;
 			} else {
 				self::unlink_pair( $fresh );
 				self::unlink_pair( $old );
 			}
 		}
-		if ( $stale && $had && class_exists( 'OnWebs_Cache_Stale' ) ) {
-			OnWebs_Cache_Stale::register( self::rel( $dir ), $now );
-		}
-		return $had;
+		return array(
+			'had'   => $had,
+			'stale' => $register,
+		);
 	}
 
 	/**
@@ -394,8 +676,16 @@ final class OnWebs_Cache_Storage {
 			self::mark( ONWEBS_CACHE_DIR . '/' . self::PURGED_ALL );
 		}
 		if ( $as_stale ) {
+			$now = time();
+			$reg = array();
 			foreach ( self::page_dirs() as $dir ) {
-				self::retire_dir( $dir, true );
+				$r = self::retire_dir( $dir, true, $now );
+				if ( $r['stale'] ) {
+					$reg[] = self::rel( $dir );
+				}
+			}
+			if ( $reg && class_exists( 'OnWebs_Cache_Stale' ) ) {
+				OnWebs_Cache_Stale::register_many( $reg, $now ); // One write, not one per page.
 			}
 			return;
 		}
@@ -424,6 +714,25 @@ final class OnWebs_Cache_Storage {
 			}
 		}
 		return array_keys( $dirs );
+	}
+
+	/**
+	 * Delete the cached pages whose path is now excluded (after the exclusions changed).
+	 *
+	 * @return int Pages deleted.
+	 */
+	public static function purge_excluded() {
+		$n = 0;
+		foreach ( self::page_dirs() as $dir ) {
+			$rel  = self::rel( $dir );
+			$pos  = strpos( $rel, '/' );
+			$path = '/' . ( false === $pos ? '' : trim( substr( $rel, $pos ), '/' ) . '/' );
+			$path = '//' === $path ? '/' : $path;
+			if ( OnWebs_Cache_Rules::uri_excluded( $path ) && self::delete_url( self::url_from_rel( $rel ) ) ) {
+				++$n;
+			}
+		}
+		return $n;
 	}
 
 	/**

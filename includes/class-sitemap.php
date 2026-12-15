@@ -91,6 +91,20 @@ final class OnWebs_Cache_Sitemap {
 	}
 
 	/**
+	 * Whether a child sitemap URL belongs to this site.
+	 *
+	 * @param string $url URL.
+	 * @return bool
+	 */
+	public static function own_sitemap( $url ) {
+		$p = wp_parse_url( (string) $url );
+		if ( empty( $p['host'] ) || ( isset( $p['scheme'] ) && ! in_array( strtolower( $p['scheme'] ), array( 'http', 'https' ), true ) ) ) {
+			return false;
+		}
+		return OnWebs_Cache_Rules::request_host_allowed( strtolower( $p['host'] ) . ( isset( $p['port'] ) ? ':' . $p['port'] : '' ) );
+	}
+
+	/**
 	 * Fetch one sitemap file through the loopback ('' on failure).
 	 *
 	 * @param string $url URL.
@@ -127,7 +141,13 @@ final class OnWebs_Cache_Sitemap {
 			}
 		}
 		$done = array();
-		while ( $todo && count( $done ) < self::MAX_FILES && count( $found ) < $limit ) {
+		/**
+		 * Seconds the sitemap read may take in total (it runs inside the daily cron).
+		 *
+		 * @param int $seconds Seconds.
+		 */
+		$until = microtime( true ) + max( 5, (int) apply_filters( 'onwebs_cache_sitemap_budget', 90 ) );
+		while ( $todo && count( $done ) < self::MAX_FILES && count( $found ) < $limit && microtime( true ) < $until ) {
 			$file = array_shift( $todo );
 			if ( isset( $done[ $file ] ) ) {
 				continue;
@@ -138,7 +158,9 @@ final class OnWebs_Cache_Sitemap {
 			$locs          = self::parse_locs( $body );
 			if ( self::is_index( $body ) ) {
 				foreach ( $locs as $child ) {
-					$todo[] = $child;
+					if ( self::own_sitemap( $child ) ) {
+						$todo[] = $child; // Child sitemaps on other hosts (CDN, injected) are never fetched.
+					}
 				}
 				continue;
 			}

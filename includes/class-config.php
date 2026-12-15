@@ -151,6 +151,21 @@ final class OnWebs_Cache_Config {
 	}
 
 	/**
+	 * Percent-decode every line that contains %XX sequences.
+	 *
+	 * @param string $value Raw value.
+	 * @return string
+	 */
+	public static function decode_lines( $value ) {
+		$out = array();
+		foreach ( (array) preg_split( '/\R/', (string) $value ) as $line ) {
+			$line  = (string) $line;
+			$out[] = preg_match( '/%[0-9A-Fa-f]{2}/', $line ) ? rawurldecode( $line ) : $line;
+		}
+		return implode( "\n", $out );
+	}
+
+	/**
 	 * Save settings (sanitized against the defaults).
 	 *
 	 * @param array $input Raw (slashed) input.
@@ -163,7 +178,11 @@ final class OnWebs_Cache_Config {
 				$clean[ $key ] = isset( $input[ $key ] ) ? max( 0, (int) $input[ $key ] ) : 0;
 			} elseif ( 'exclude_regex' === $key ) {
 				$raw           = isset( $input[ $key ] ) ? (string) wp_unslash( $input[ $key ] ) : '';
-				$clean[ $key ] = implode( "\n", self::regex_lines( $raw ) );
+				$clean[ $key ] = implode( "\n", self::regex_lines( self::decode_lines( $raw ) ) );
+			} elseif ( 'exclude_paths' === $key ) {
+				// Paths are matched decoded: a path pasted from the browser (%D8%...) is decoded.
+				$raw           = isset( $input[ $key ] ) ? (string) wp_unslash( $input[ $key ] ) : '';
+				$clean[ $key ] = sanitize_textarea_field( self::decode_lines( $raw ) );
 			} else {
 				$clean[ $key ] = isset( $input[ $key ] ) ? sanitize_textarea_field( wp_unslash( $input[ $key ] ) ) : '';
 			}

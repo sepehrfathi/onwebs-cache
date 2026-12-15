@@ -52,9 +52,15 @@ final class OnWebs_Cache_Purge {
 	 */
 	public static function init() {
 		add_action( 'save_post', array( __CLASS__, 'save_post' ), 20, 2 );
+		// Every hook after a status/slug change sees the new permalink: delete the old one first.
+		add_action( 'post_updated', array( __CLASS__, 'post_updated' ), 5, 3 );
+		add_action( 'wp_trash_post', array( __CLASS__, 'before_gone' ), 5 );
+		add_action( 'before_delete_post', array( __CLASS__, 'before_gone' ), 5 );
 		add_action( 'before_delete_post', array( __CLASS__, 'post' ) );
 		add_action( 'trashed_post', array( __CLASS__, 'post' ) );
 		add_action( 'transition_post_status', array( __CLASS__, 'transition' ), 20, 3 );
+		// Terms removed from a product: those listings no longer show it.
+		add_action( 'set_object_terms', array( __CLASS__, 'object_terms' ), 10, 6 );
 
 		add_action( 'wp_insert_comment', array( __CLASS__, 'comment_inserted' ), 10, 2 );
 		add_action( 'edit_comment', array( __CLASS__, 'comment' ) );
@@ -82,6 +88,7 @@ final class OnWebs_Cache_Purge {
 		add_action( 'added_post_meta', array( __CLASS__, 'meta' ), 10, 4 );
 
 		// Site-wide changes.
+		// Automatic purge-alls keep every page as a stale copy while it is rebuilt (see all()).
 		foreach ( array( 'switch_theme', 'wp_update_nav_menu', 'customize_save_after', 'update_option_sidebars_widgets', 'activated_plugin', 'deactivated_plugin', 'elementor/core/files/clear_cache', 'update_option_permalink_structure', 'update_option_blogname', 'update_option_blogdescription', 'woocommerce_settings_saved', 'onwebs_cache_purge_all' ) as $hook ) {
 			add_action( $hook, array( __CLASS__, 'all' ), 10, 0 );
 		}
@@ -95,12 +102,23 @@ final class OnWebs_Cache_Purge {
 	 *
 	 * @param string      $url  URL.
 	 * @param string|bool $mode 'page' or 'pages' (with its /page/N/ pagination); true = 'pages'.
+	 * @param bool        $gone The page no longer exists at this URL: delete it (no stale copy, no rebuild).
 	 */
-	public static function url( $url, $mode = 'page' ) {
+	public static function url( $url, $mode = 'page', $gone = false ) {
 		if ( ! $url || is_wp_error( $url ) || ! is_string( $url ) ) {
 			return;
 		}
 		$mode = ( true === $mode || 'pages' === $mode ) ? 'pages' : 'page';
+		if ( $gone ) {
+			if ( isset( self::$done_urls[ $url ] ) && 'gone' === self::$done_urls[ $url ] ) {
+				return;
+			}
+			self::$done_urls[ $url ] = 'gone';
+			OnWebs_Cache_Storage::purge_url( $url, 'page', false );
+			OnWebs_Cache_Queue::remove( array( $url ) );
+			do_action( 'onwebs_cache_purged_url', $url, 'gone' );
+			return;
+		}
 		if ( isset( self::$done_urls[ $url ] ) && ( 'page' === $mode || 'pages' === self::$done_urls[ $url ] ) ) {
 			return;
 		}
@@ -115,20 +133,35 @@ final class OnWebs_Cache_Purge {
 				OnWebs_Cache_Rebuild::schedule( $a, OnWebs_Cache_Queue::P_SECONDARY ); // Pagination.
 			}
 		}
-		// Rebuild right away only what was cached; uncached pages wait for the preloader.
+		// Rebuild right away what was cached (or is still served as a stale copy); uncached pages wait for the preloader.
 		OnWebs_Cache_Rebuild::schedule( $url, $main_hit ? OnWebs_Cache_Queue::P_URGENT : OnWebs_Cache_Queue::P_MISSING );
 		do_action( 'onwebs_cache_purged_url', $url, $mode );
 	}
 
 	/**
-	 * Purge everything (or keep it all as stale when "stale_on_purge_all" is on).
+	 * Purge everything.
+	 *
+	 * Automatic purge-alls (plugin/theme/core updates, plugin activation, Elementor CSS, theme
+	 * and WooCommerce settings) keep every page as a stale copy while it is rebuilt, when stale
+	 * serving is on: visitors keep getting cached pages instead of 3-second builds. The explicit
+	 * "Purge all" button and `wp onwebs-cache purge` delete every page, unless "Keep old copies
+	 * on purge all" is on.
+	 *
+	 * @param bool $explicit Requested by the site owner.
 	 */
-	public static function all() {
+	public static function all( $explicit = false ) {
 		if ( self::$purged_all ) {
 			return;
 		}
 		self::$purged_all = true;
-		$stale            = OnWebs_Cache_Config::get( 'stale_serve' ) && OnWebs_Cache_Config::get( 'stale_on_purge_all' );
+		$stale            = OnWebs_Cache_Config::get( 'stale_serve' ) && ( ! $explicit || OnWebs_Cache_Config::get( 'stale_on_purge_all' ) );
+		/**
+		 * Keep pages as stale copies on this purge-all.
+		 *
+		 * @param bool $stale    Keep stale copies.
+		 * @param bool $explicit Requested by the site owner.
+		 */
+		$stale = (bool) apply_filters( 'onwebs_cache_purge_all_stale', $stale, (bool) $explicit );
 		OnWebs_Cache_Storage::purge_all( $stale );
 		do_action( 'onwebs_cache_purged_all' );
 		if ( OnWebs_Cache_Config::get( 'preload' ) && OnWebs_Cache_Config::get( 'preload_on_purge' ) ) {
@@ -161,6 +194,92 @@ final class OnWebs_Cache_Purge {
 	public static function transition( $new, $old, $post ) {
 		if ( $new !== $old && ( 'publish' === $new || 'publish' === $old ) && is_object( $post ) ) {
 			self::post( $post->ID );
+		}
+	}
+
+	/**
+	 * A post was updated: when it left "publish" or its permalink changed, delete the page at its
+	 * old URL (computed from the copy taken before the update) instead of keeping it as stale.
+	 *
+	 * @param int     $post_id Post ID.
+	 * @param WP_Post $after   Post after the update.
+	 * @param WP_Post $before  Post before the update.
+	 */
+	public static function post_updated( $post_id, $after = null, $before = null ) {
+		if ( ! is_object( $before ) || ! is_object( $after ) || 'publish' !== $before->post_status || wp_is_post_revision( $before ) ) {
+			return;
+		}
+		$type = get_post_type_object( $before->post_type );
+		if ( ! $type || ! $type->public ) {
+			return;
+		}
+		$old = get_permalink( $before );
+		if ( ! $old || ! is_string( $old ) ) {
+			return;
+		}
+		if ( 'publish' !== $after->post_status ) {
+			self::url( $old, 'page', true );
+			return;
+		}
+		if ( $before->post_name !== $after->post_name || (int) $before->post_parent !== (int) $after->post_parent ) {
+			$new = get_permalink( $after );
+			if ( $new !== $old ) {
+				self::url( $old, 'page', true );
+			}
+		}
+		unset( $post_id );
+	}
+
+	/**
+	 * A published post is about to be trashed or deleted: delete its page while its permalink
+	 * still points to it.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public static function before_gone( $post_id ) {
+		$post = get_post( $post_id );
+		if ( ! $post || 'publish' !== $post->post_status ) {
+			return;
+		}
+		if ( 'product_variation' === $post->post_type ) {
+			return; // The product page stays; post() refreshes it.
+		}
+		$type = get_post_type_object( $post->post_type );
+		if ( $type && $type->public ) {
+			self::url( get_permalink( $post ), 'page', true );
+		}
+	}
+
+	/**
+	 * Terms of a post changed: the listings it was removed from must be purged too (post()
+	 * only sees the current terms).
+	 *
+	 * @param int    $object_id  Post ID.
+	 * @param array  $terms      Terms given.
+	 * @param array  $tt_ids     New term taxonomy IDs.
+	 * @param string $taxonomy   Taxonomy.
+	 * @param bool   $append     Appended.
+	 * @param array  $old_tt_ids Previous term taxonomy IDs.
+	 */
+	public static function object_terms( $object_id, $terms = array(), $tt_ids = array(), $taxonomy = '', $append = false, $old_tt_ids = array() ) {
+		unset( $terms, $append );
+		$removed = array_diff( array_map( 'intval', (array) $old_tt_ids ), array_map( 'intval', (array) $tt_ids ) );
+		if ( ! $removed || in_array( $taxonomy, array( 'product_visibility', 'product_type', 'product_shipping_class' ), true ) ) {
+			return;
+		}
+		$tax = get_taxonomy( $taxonomy );
+		if ( ! $tax || empty( $tax->public ) || empty( $tax->publicly_queryable ) ) {
+			return;
+		}
+		$post = get_post( $object_id );
+		if ( ! $post || 'publish' !== $post->post_status ) {
+			return;
+		}
+		foreach ( $removed as $tt_id ) {
+			$term = get_term_by( 'term_taxonomy_id', (int) $tt_id, $taxonomy );
+			if ( $term && ! is_wp_error( $term ) ) {
+				self::term_and_parents( $term );
+			}
 		}
 	}
 
@@ -206,7 +325,11 @@ final class OnWebs_Cache_Purge {
 		self::$done_posts[ $id ] = $level;
 
 		// Order matters: it is the immediate-rebuild order (product, home, shop, categories).
-		self::url( get_permalink( $post ) );
+		// A post that is not published has no page of its own (its old URL was deleted by
+		// post_updated()/before_gone(); get_permalink() would now give "?p=ID" or a __trashed slug).
+		if ( 'publish' === $post->post_status ) {
+			self::url( get_permalink( $post ) );
+		}
 		if ( 'page' === $level ) {
 			return;
 		}
@@ -246,6 +369,35 @@ final class OnWebs_Cache_Purge {
 		}
 		if ( 'product' !== $post->post_type && post_type_supports( $post->post_type, 'author' ) ) {
 			self::url( get_author_posts_url( (int) $post->post_author ), 'pages' );
+		}
+		if ( 'product' === $post->post_type ) {
+			self::upsell_referrers( $id );
+		}
+	}
+
+	/**
+	 * Product pages that show this product as an upsell (their price/stock box must follow it).
+	 * Related products are picked at random from shared categories and are not tracked.
+	 *
+	 * @param int $id Product ID.
+	 */
+	private static function upsell_referrers( $id ) {
+		global $wpdb;
+		/**
+		 * Purge the product pages that list a changed product as an upsell.
+		 *
+		 * @param bool $on Enabled.
+		 */
+		if ( ! isset( $wpdb ) || ! is_object( $wpdb ) || ! apply_filters( 'onwebs_cache_purge_upsell_referrers', true ) ) {
+			return;
+		}
+		// Serialised int arrays store values as ";i:ID;" (keys can match too: only extra purges).
+		$like = '%' . $wpdb->esc_like( ';i:' . (int) $id . ';' ) . '%';
+		$ids  = $wpdb->get_col( $wpdb->prepare( "SELECT pm.post_id FROM {$wpdb->postmeta} pm INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE pm.meta_key = '_upsell_ids' AND pm.meta_value LIKE %s AND p.post_status = 'publish' AND p.post_type = 'product' LIMIT 20", $like ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		foreach ( (array) $ids as $ref ) {
+			if ( (int) $ref !== (int) $id ) {
+				self::url( get_permalink( (int) $ref ) ); // Not rebuilt first: queued after the listings.
+			}
 		}
 	}
 

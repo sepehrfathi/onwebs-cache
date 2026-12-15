@@ -48,17 +48,31 @@ final class OnWebs_Cache_Rebuild {
 	private static $hooked = false;
 
 	/**
+	 * URLs whose build was discarded by a newer purge (wait briefly for their rebuild lock).
+	 *
+	 * @var array url => true
+	 */
+	private static $retry = array();
+
+	/**
 	 * Remember a purged URL.
 	 *
-	 * @param string $url URL.
-	 * @param int    $p   Queue priority (0 = rebuild right away).
+	 * @param string $url   URL.
+	 * @param int    $p     Queue priority (0 = rebuild right away).
+	 * @param bool   $retry A build of it was just discarded because of a newer purge.
 	 */
-	public static function schedule( $url, $p = 0 ) {
+	public static function schedule( $url, $p = 0, $retry = false ) {
 		if ( ! is_string( $url ) || '' === $url ) {
 			return;
 		}
 		if ( 0 === (int) $p ) {
-			self::$now[ $url ] = true;
+			if ( $retry ) {
+				// Ahead of the rest: its visitors already see a copy older than the last purge.
+				self::$now           = array( $url => true ) + self::$now;
+				self::$retry[ $url ] = true;
+			} else {
+				self::$now[ $url ] = true;
+			}
 		}
 		self::$queue[ (int) $p ][ $url ] = microtime( true );
 		self::hook();
@@ -117,10 +131,16 @@ final class OnWebs_Cache_Rebuild {
 	public static function flush() {
 		$queue           = self::$queue;
 		$urls            = array_keys( self::$now );
+		$retry           = self::$retry;
 		$queue_all       = self::$queue_all;
 		self::$queue     = array();
 		self::$now       = array();
+		self::$retry     = array();
 		self::$queue_all = false;
+		if ( $retry ) {
+			// Discarded builds always go back to the queue (even with "preload on purge" off).
+			OnWebs_Cache_Queue::add( array_fill_keys( array_keys( $retry ), microtime( true ) ), OnWebs_Cache_Queue::P_URGENT );
+		}
 		if ( OnWebs_Cache_Config::get( 'preload' ) && OnWebs_Cache_Config::get( 'preload_on_purge' ) ) {
 			ksort( $queue );
 			foreach ( $queue as $p => $rows ) {
@@ -140,13 +160,21 @@ final class OnWebs_Cache_Rebuild {
 		}
 		$urls = array_slice( $urls, 0, max( 1, (int) OnWebs_Cache_Config::get( 'rebuild_now_max' ) ) );
 		if ( ! $finished ) {
-			// The visitor would wait for us: fire and forget, the queue does the rest.
-			foreach ( $urls as $url ) {
+			// The visitor would wait for us (no fastcgi_finish_request: mod_php, CGI): only fire
+			// one or two very short requests and leave the rest to the queue. A non-blocking cURL
+			// request still waits for its timeout, so keep it tiny.
+			/**
+			 * Seconds a fire-and-forget rebuild request may delay the response (no fastcgi_finish_request).
+			 *
+			 * @param float $timeout Seconds.
+			 */
+			$timeout = max( 0.01, min( 1.0, (float) apply_filters( 'onwebs_cache_fire_timeout', 0.1 ) ) );
+			foreach ( array_slice( $urls, 0, 2 ) as $url ) {
 				self::fetch(
 					$url,
 					array(
 						'blocking' => false,
-						'timeout'  => 1,
+						'timeout'  => $timeout,
 					)
 				);
 			}
@@ -178,7 +206,8 @@ final class OnWebs_Cache_Rebuild {
 				break;
 			}
 			$lock = 'owc_rb_' . md5( $url );
-			$got  = OnWebs_Cache_Queue::db_lock( $lock, 0 );
+			// A discarded build's caller may still hold the lock for a moment: wait a little.
+			$got = OnWebs_Cache_Queue::db_lock( $lock, isset( $retry[ $url ] ) ? 3 : 0 );
 			if ( false === $got ) {
 				continue; // Someone else is rebuilding it.
 			}
@@ -195,12 +224,23 @@ final class OnWebs_Cache_Rebuild {
 	/**
 	 * Build a page (and its mobile copy when that is enabled).
 	 *
+	 * A page that WordPress now answers with 404/410, or redirects with 301/308 (unpublished,
+	 * trashed, slug changed), has every cached copy deleted, so the web server stops serving it.
+	 *
 	 * @param string $url     URL.
 	 * @param int    $timeout Seconds.
-	 * @return array{ok:bool,seconds:float,code:int}
+	 * @return array{ok:bool,seconds:float,code:int,gone:bool,stored:bool}
 	 */
 	public static function warm( $url, $timeout = 30 ) {
+		$t0  = time();
 		$res = self::fetch( $url, array( 'timeout' => $timeout ) );
+		$res['gone']   = false;
+		$res['stored'] = false;
+		if ( self::is_gone( $res ) ) {
+			$res['gone'] = true;
+			OnWebs_Cache_Storage::delete_url( $url );
+			return $res;
+		}
 		if ( $res['ok'] && OnWebs_Cache_Config::get( 'mobile_separate' ) ) {
 			$m              = self::fetch(
 				$url,
@@ -211,7 +251,29 @@ final class OnWebs_Cache_Rebuild {
 			);
 			$res['seconds'] += $m['seconds'];
 		}
+		$res['stored'] = $res['ok'] && OnWebs_Cache_Storage::mtime( $url ) >= $t0 - 1;
 		return $res;
+	}
+
+	/**
+	 * Whether a rebuild response says the page no longer exists at this URL.
+	 *
+	 * Only answers that WordPress itself produced count (our X-OnWebs-Cache header on a 404,
+	 * WordPress's X-Redirect-By on a redirect), so a misrouted loopback never deletes pages.
+	 *
+	 * @param array $res fetch() result.
+	 * @return bool
+	 */
+	public static function is_gone( array $res ) {
+		$code    = isset( $res['code'] ) ? (int) $res['code'] : 0;
+		$headers = isset( $res['headers'] ) && is_array( $res['headers'] ) ? $res['headers'] : array();
+		if ( in_array( $code, array( 404, 410 ), true ) ) {
+			return isset( $headers['x-onwebs-cache'] ) && '' !== $headers['x-onwebs-cache'];
+		}
+		if ( in_array( $code, array( 301, 308 ), true ) ) {
+			return isset( $headers['x-redirect-by'] ) && '' !== $headers['x-redirect-by'];
+		}
+		return false;
 	}
 
 	/**
@@ -248,7 +310,7 @@ final class OnWebs_Cache_Rebuild {
 	 *
 	 * @param string $url  URL.
 	 * @param array  $opts timeout, blocking, mobile, rebuild (send the secret header, default true), accept.
-	 * @return array{ok:bool,seconds:float,code:int,body:string}
+	 * @return array{ok:bool,seconds:float,code:int,headers:array,body:string}
 	 */
 	public static function fetch( $url, array $opts = array() ) {
 		$opts    = array_merge(
@@ -300,11 +362,19 @@ final class OnWebs_Cache_Rebuild {
 		if ( $resolve ) {
 			remove_action( 'http_api_curl', $resolve, 10 );
 		}
-		$code = is_wp_error( $res ) ? 0 : (int) wp_remote_retrieve_response_code( $res );
+		$code    = is_wp_error( $res ) ? 0 : (int) wp_remote_retrieve_response_code( $res );
+		$headers = array();
+		if ( $opts['blocking'] && ! is_wp_error( $res ) ) {
+			foreach ( array( 'x-onwebs-cache', 'x-redirect-by' ) as $h ) {
+				$v = wp_remote_retrieve_header( $res, $h );
+				$headers[ $h ] = is_array( $v ) ? (string) end( $v ) : (string) $v;
+			}
+		}
 		return array(
 			'ok'      => ! $opts['blocking'] || 200 === $code,
 			'seconds' => microtime( true ) - $t0,
 			'code'    => $code,
+			'headers' => $headers,
 			'body'    => ( $opts['blocking'] && ! is_wp_error( $res ) ) ? (string) wp_remote_retrieve_body( $res ) : '',
 		);
 	}

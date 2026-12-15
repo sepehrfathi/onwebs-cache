@@ -12,7 +12,9 @@ defined( 'ABSPATH' ) || exit;
  */
 final class OnWebs_Cache_Cache {
 
-	const SHOPPER_REASON = 'shopper session (served from cache, not stored)';
+	const SHOPPER_REASON  = 'shopper session (served from cache, not stored)';
+	const TRACKING_REASON = 'tracking parameters (served from cache, not stored)';
+	const PERSONAL_REASON = 'personal cookie (served from cache, not stored)';
 
 	/**
 	 * Why the current request is not stored ('' = it will be).
@@ -87,6 +89,15 @@ final class OnWebs_Cache_Cache {
 			// Otherwise the server serves them cached copies; a page built for them is never stored
 			// so the cache only ever holds pages built without any visitor cookie.
 			return self::SHOPPER_REASON;
+		}
+		if ( OnWebs_Cache_Rules::no_store_cookie_present( $cookies ) ) {
+			// E.g. woocommerce_recently_viewed: the Recently Viewed widget prints this visitor's history.
+			return self::PERSONAL_REASON;
+		}
+		if ( '' !== ( isset( $server['QUERY_STRING'] ) ? (string) $server['QUERY_STRING'] : '' ) ) {
+			// Only ignorable parameters, but WordPress copies the query string into pagination
+			// links and the catalog ordering form: such a page would spread one visitor's click IDs.
+			return self::TRACKING_REASON;
 		}
 		return '';
 	}
