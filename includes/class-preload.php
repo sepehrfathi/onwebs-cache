@@ -206,12 +206,13 @@ final class OnWebs_Cache_Preload {
 		if ( ! OnWebs_Cache_Config::get( 'preload' ) || ! OnWebs_Cache_Config::get( 'enabled' ) || get_transient( self::LOCK ) ) {
 			return 0;
 		}
-		if ( self::server_busy() ) {
-			return 0; // Shoppers first; try again next minute.
-		}
+
 		set_transient( self::LOCK, 1, 120 );
 		$start  = microtime( true );
 		$max    = (int) OnWebs_Cache_Config::get( 'preload_per_run' );
+		if ( self::server_busy() ) {
+			$max = 1; // Busy server: keep the cache filling, but gently.
+		}
 		$warmed = 0;
 		$done   = 0;
 		while ( $done < $max && ( microtime( true ) - $start ) < $budget ) {
@@ -284,7 +285,7 @@ final class OnWebs_Cache_Preload {
 				$cpus = max( 1, substr_count( $info, 'processor' ) );
 			}
 		}
-		$max = (float) apply_filters( 'onwebs_cache_preload_max_load', $cpus * 0.4 );
+		$max = (float) apply_filters( 'onwebs_cache_preload_max_load', $cpus * 0.75 );
 		return (float) $load[0] > $max;
 	}
 
