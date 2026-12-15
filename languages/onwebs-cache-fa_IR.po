@@ -1,0 +1,269 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the OnWebs Cache package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: OnWebs Cache 1.0.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-15 14:26+0330\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: fa_IR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: includes/class-admin.php:52 includes/class-admin.php:243
+msgid "OnWebs Cache"
+msgstr "کش آنوبز"
+
+#: includes/class-admin.php:62
+msgid "Settings"
+msgstr "تنظیمات"
+
+#: includes/class-admin.php:78
+msgid "Cache"
+msgstr "کش"
+
+#: includes/class-admin.php:86 includes/class-admin.php:280
+msgid "Purge all pages"
+msgstr "پاک کردن کش همه‌ی صفحات"
+
+#: includes/class-admin.php:97
+msgid "Purge this page"
+msgstr "پاک کردن کش این صفحه"
+
+#: includes/class-admin.php:106 includes/class-admin.php:281
+msgid "Preload all pages"
+msgstr "ساخت کش همه‌ی صفحات"
+
+#: includes/class-admin.php:119
+msgid "You are not allowed to do this."
+msgstr "اجازه‌ی این کار را ندارید."
+
+#: includes/class-admin.php:165
+msgid "All cached pages were deleted. They will be rebuilt in the background."
+msgstr "کش همه‌ی صفحات پاک شد و در پس‌زمینه دوباره ساخته می‌شود."
+
+#: includes/class-admin.php:166
+msgid "The cached copy of this page was deleted."
+msgstr "کش این صفحه پاک شد."
+
+#: includes/class-admin.php:167
+msgid "Every page was queued for preloading."
+msgstr "همه‌ی صفحات در صف ساخت کش قرار گرفتند."
+
+#: includes/class-admin.php:168
+msgid "Settings saved. The cache was purged and is being rebuilt."
+msgstr "تنظیمات ذخیره شد. کش پاک شد و در حال ساخت دوباره است."
+
+#: includes/class-admin.php:174
+msgid ""
+"The .htaccess rules are missing or outdated, so cached pages are not being "
+"served."
+msgstr "قوانین .htaccess وجود ندارد یا قدیمی است؛ صفحات کش‌شده به بازدیدکننده‌ها نمایش داده نمی‌شوند."
+
+#: includes/class-admin.php:174
+msgid "Open settings and save to fix it."
+msgstr "برای رفع، تنظیمات را باز کنید و ذخیره بزنید."
+
+#: includes/class-admin.php:178
+#, php-format
+msgid "Another page-cache plugin is active (%s). Run only one page cache."
+msgstr "افزونه‌ی کش دیگری فعال است (%s). فقط یک افزونه‌ی کش صفحه فعال باشد."
+
+#: includes/class-admin.php:196
+msgid "Enabled"
+msgstr "فعال"
+
+#: includes/class-admin.php:246
+msgid "Status"
+msgstr "وضعیت"
+
+#: includes/class-admin.php:251
+#, php-format
+msgid "Cached pages: %1$s (%2$s)"
+msgstr "صفحات کش‌شده: %1$s (%2$s)"
+
+#: includes/class-admin.php:260
+#, php-format
+msgid "Waiting to preload: %s"
+msgstr "در صف ساخت کش: %s"
+
+#: includes/class-admin.php:265
+msgid ".htaccess rules:"
+msgstr "قوانین .htaccess:"
+
+#: includes/class-admin.php:266
+msgid "OK"
+msgstr "درست"
+
+#: includes/class-admin.php:266
+msgid "missing"
+msgstr "ناموجود"
+
+#: includes/class-admin.php:272
+#, php-format
+msgid "Last preload run: %1$s ago, %2$d pages warmed"
+msgstr "آخرین ساخت کش: %1$s پیش، %2$d صفحه"
+
+#: includes/class-admin.php:290 includes/class-admin.php:293
+msgid "Page cache"
+msgstr "کش صفحات"
+
+#: includes/class-admin.php:293
+msgid ""
+"Anonymous visitors get a static HTML copy served directly by the web server."
+msgstr "بازدیدکننده‌های مهمان یک نسخه‌ی آماده‌ی HTML را مستقیم از وب‌سرور می‌گیرند (بدون PHP)."
+
+#: includes/class-admin.php:294
+msgid "Lifetime (hours)"
+msgstr "عمر کش (ساعت)"
+
+#: includes/class-admin.php:294
+msgid ""
+"Older pages are deleted and rebuilt. Keep it under 12 so form security "
+"tokens stay valid."
+msgstr "صفحات قدیمی‌تر پاک و دوباره ساخته می‌شوند. زیر ۱۲ نگه دارید تا توکن‌های امنیتی فرم‌ها معتبر بمانند."
+
+#: includes/class-admin.php:295
+msgid "Home page"
+msgstr "صفحه‌ی اصلی"
+
+#: includes/class-admin.php:296
+msgid "Posts, pages and products"
+msgstr "نوشته‌ها، برگه‌ها و محصولات"
+
+#: includes/class-admin.php:297
+msgid "Categories, shop and archives"
+msgstr "دسته‌ها، فروشگاه و آرشیوها"
+
+#: includes/class-admin.php:298
+msgid "Never cache paths"
+msgstr "مسیرهای بدون کش"
+
+#: includes/class-admin.php:298
+msgid ""
+"One URL path prefix per line, e.g. /landing/. Cart, checkout, account, "
+"search and logged-in users are always excluded."
+msgstr "هر خط یک ابتدای مسیر، مثلاً /landing/. سبد خرید، تسویه، حساب کاربری، جستجو و کاربران واردشده همیشه بدون کش هستند."
+
+#: includes/class-admin.php:299
+msgid "Bypass cookies"
+msgstr "کوکی‌های بدون کش"
+
+#: includes/class-admin.php:299
+msgid ""
+"Visitors carrying one of these cookies (part of the name is enough) always "
+"get a fresh page."
+msgstr "بازدیدکننده‌ای که یکی از این کوکی‌ها را دارد (بخشی از نام کافی است) همیشه صفحه‌ی تازه می‌گیرد."
+
+#: includes/class-admin.php:300
+msgid "Ignored query parameters"
+msgstr "پارامترهای نادیده‌گرفته‌شده"
+
+#: includes/class-admin.php:300
+msgid ""
+"Tracking parameters that do not change the page; such requests are still "
+"served from cache."
+msgstr "پارامترهای ردیابی که صفحه را تغییر نمی‌دهند؛ این درخواست‌ها هم از کش پاسخ داده می‌شوند."
+
+#: includes/class-admin.php:301
+msgid "Browser caching and compression"
+msgstr "کش مرورگر و فشرده‌سازی"
+
+#: includes/class-admin.php:301
+msgid "Long expiry headers for images, fonts, CSS and JS; gzip for text."
+msgstr "هدر انقضای طولانی برای تصاویر، فونت‌ها، CSS و JS؛ فشرده‌سازی gzip برای متن."
+
+#: includes/class-admin.php:305 includes/class-admin.php:308
+msgid "Preload"
+msgstr "ساخت خودکار کش"
+
+#: includes/class-admin.php:308
+msgid ""
+"Visit every product, page, post and category in the background so visitors "
+"never wait for a page to be built."
+msgstr "همه‌ی محصولات، برگه‌ها، نوشته‌ها و دسته‌ها در پس‌زمینه باز می‌شوند تا بازدیدکننده هیچ‌وقت منتظر ساخت صفحه نماند."
+
+#: includes/class-admin.php:309
+msgid "Rebuild after purge"
+msgstr "ساخت دوباره بعد از پاک شدن"
+
+#: includes/class-admin.php:309
+msgid "Re-warm pages right after they are purged by an edit, order or comment."
+msgstr "صفحاتی که با ویرایش، سفارش یا دیدگاه پاک می‌شوند، بلافاصله دوباره ساخته شوند."
+
+#: includes/class-admin.php:310
+msgid "Pages per minute"
+msgstr "صفحه در هر دقیقه"
+
+#: includes/class-admin.php:310
+msgid "Lower it on small hosting plans."
+msgstr "روی هاست‌های ضعیف کمترش کنید."
+
+#: includes/class-admin.php:314
+msgid "Front-end optimisation"
+msgstr "بهینه‌سازی ظاهر سایت"
+
+#: includes/class-admin.php:317
+msgid "Defer JavaScript"
+msgstr "تعویق جاوااسکریپت (defer)"
+
+#: includes/class-admin.php:317
+msgid ""
+"Uses the WordPress script-loading API, which only defers scripts where it is "
+"safe."
+msgstr "از API خود وردپرس استفاده می‌کند که فقط جایی که امن باشد اسکریپت را defer می‌کند."
+
+#: includes/class-admin.php:318
+msgid "Do not defer (script handles)"
+msgstr "defer نشود (نام اسکریپت‌ها)"
+
+#: includes/class-admin.php:319
+msgid "Lazy-load images and iframes"
+msgstr "بارگذاری تنبل تصاویر و iframeها"
+
+#: includes/class-admin.php:320
+msgid "Skip first images"
+msgstr "رد کردن تصاویر اول"
+
+#: includes/class-admin.php:320
+msgid "Images at the top of the page load immediately."
+msgstr "تصاویر بالای صفحه بلافاصله بارگذاری می‌شوند."
+
+#: includes/class-admin.php:321
+msgid "Smart cart fragments"
+msgstr "cart fragments هوشمند"
+
+#: includes/class-admin.php:321
+msgid "Skip the WooCommerce cart refresh request while the cart is empty."
+msgstr "وقتی سبد خرید خالی است، درخواست به‌روزرسانی سبد ووکامرس ارسال نمی‌شود."
+
+#: includes/class-admin.php:322
+msgid "Disable emoji script"
+msgstr "غیرفعال کردن اسکریپت ایموجی"
+
+#: includes/class-admin.php:323
+msgid "Limit Heartbeat"
+msgstr "محدود کردن Heartbeat"
+
+#: includes/class-admin.php:323
+msgid "Off for visitors, every 60 seconds in the dashboard."
+msgstr "برای بازدیدکننده‌ها خاموش، در پیشخوان هر ۶۰ ثانیه."
+
+#: includes/class-admin.php:324
+msgid "Remove jQuery Migrate"
+msgstr "حذف jQuery Migrate"
+
+#: includes/class-admin.php:324
+msgid "Only if no plugin needs old jQuery APIs (check the browser console)."
+msgstr "فقط اگر هیچ افزونه‌ای به APIهای قدیمی jQuery نیاز ندارد (کنسول مرورگر را چک کنید)."
+
+#: includes/class-admin.php:325
+msgid "Minify HTML"
+msgstr "فشرده‌سازی HTML"
+

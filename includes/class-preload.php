@@ -1,0 +1,263 @@
+<?php
+/**
+ * Preloading: visit pages in the background so real visitors always get a cached copy.
+ *
+ * @package OnWebs_Cache
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Background crawler driven by WP-Cron.
+ */
+final class OnWebs_Cache_Preload {
+
+	const QUEUE      = 'onwebs_cache_preload_queue';
+	const LOCK       = 'onwebs_cache_preload_lock';
+	const RUN_HOOK   = 'onwebs_cache_preload_run';
+	const EXPIRE     = 'onwebs_cache_expire';
+	const DAILY      = 'onwebs_cache_preload_daily';
+	const USER_AGENT = 'OnWebsCache-Preload/1.0 (+https://github.com/sepehrfathi/onwebs-cache)';
+
+	/**
+	 * Hooks.
+	 */
+	public static function init() {
+		add_filter( 'cron_schedules', array( __CLASS__, 'schedules' ) ); // phpcs:ignore WordPress.WP.CronInterval
+		add_action( self::RUN_HOOK, array( __CLASS__, 'run' ) );
+		add_action( self::EXPIRE, array( __CLASS__, 'expire' ) );
+		add_action( self::DAILY, array( __CLASS__, 'queue_all' ) );
+		add_action( 'init', array( __CLASS__, 'schedule_events' ) );
+	}
+
+	/**
+	 * Every-minute schedule.
+	 *
+	 * @param array $s Schedules.
+	 * @return array
+	 */
+	public static function schedules( $s ) {
+		$s['onwebs_cache_minute'] = array(
+			'interval' => 60,
+			'display'  => 'Every minute (OnWebs Cache)',
+		);
+		return $s;
+	}
+
+	/**
+	 * Make sure the cron events exist.
+	 */
+	public static function schedule_events() {
+		if ( ! wp_next_scheduled( self::EXPIRE ) ) {
+			wp_schedule_event( time() + 300, 'hourly', self::EXPIRE );
+		}
+		if ( OnWebs_Cache_Config::get( 'preload' ) ) {
+			if ( ! wp_next_scheduled( self::RUN_HOOK ) ) {
+				wp_schedule_event( time() + 30, 'onwebs_cache_minute', self::RUN_HOOK );
+			}
+			if ( ! wp_next_scheduled( self::DAILY ) ) {
+				wp_schedule_event( strtotime( 'tomorrow 04:00' ) - (int) ( get_option( 'gmt_offset' ) * HOUR_IN_SECONDS ), 'daily', self::DAILY );
+			}
+		} else {
+			wp_clear_scheduled_hook( self::RUN_HOOK );
+			wp_clear_scheduled_hook( self::DAILY );
+		}
+	}
+
+	/**
+	 * Remove the cron events.
+	 */
+	public static function unschedule_events() {
+		wp_clear_scheduled_hook( self::RUN_HOOK );
+		wp_clear_scheduled_hook( self::EXPIRE );
+		wp_clear_scheduled_hook( self::DAILY );
+		delete_option( self::QUEUE );
+		delete_transient( self::LOCK );
+	}
+
+	/**
+	 * Every public URL worth caching.
+	 *
+	 * @return string[]
+	 */
+	public static function all_urls() {
+		$urls   = array( home_url( '/' ) );
+		$limit  = (int) apply_filters( 'onwebs_cache_preload_limit', 3000 );
+		$types  = array_values( array_diff( get_post_types( array( 'public' => true ) ), array( 'attachment', 'elementor_library', 'e-floating-buttons' ) ) );
+		$shop   = function_exists( 'wc_get_page_id' ) ? (int) wc_get_page_id( 'shop' ) : 0;
+		$skip   = array_filter(
+			array(
+				function_exists( 'wc_get_page_id' ) ? (int) wc_get_page_id( 'cart' ) : 0,
+				function_exists( 'wc_get_page_id' ) ? (int) wc_get_page_id( 'checkout' ) : 0,
+				function_exists( 'wc_get_page_id' ) ? (int) wc_get_page_id( 'myaccount' ) : 0,
+			)
+		);
+		if ( $shop > 0 ) {
+			$urls[] = get_permalink( $shop );
+		}
+		$page_for_posts = (int) get_option( 'page_for_posts' );
+		if ( $page_for_posts ) {
+			$urls[] = get_permalink( $page_for_posts );
+		}
+		// Most important first: products, pages, then posts.
+		usort(
+			$types,
+			function ( $a, $b ) {
+				$rank = array(
+					'product' => 0,
+					'page'    => 1,
+					'post'    => 2,
+				);
+				return ( isset( $rank[ $a ] ) ? $rank[ $a ] : 3 ) - ( isset( $rank[ $b ] ) ? $rank[ $b ] : 3 );
+			}
+		);
+		foreach ( array( 'product_cat', 'category' ) as $tax ) {
+			if ( ! taxonomy_exists( $tax ) ) {
+				continue;
+			}
+			$terms = get_terms(
+				array(
+					'taxonomy'   => $tax,
+					'hide_empty' => true,
+					'number'     => 500,
+				)
+			);
+			if ( is_array( $terms ) ) {
+				foreach ( $terms as $t ) {
+					$urls[] = get_term_link( $t );
+				}
+			}
+		}
+		foreach ( $types as $type ) {
+			$ids = get_posts(
+				array(
+					'post_type'              => $type,
+					'post_status'            => 'publish',
+					'posts_per_page'         => $limit,
+					'fields'                 => 'ids',
+					'orderby'                => 'modified',
+					'order'                  => 'DESC',
+					'has_password'           => false,
+					'no_found_rows'          => true,
+					'update_post_meta_cache' => false,
+					'update_post_term_cache' => false,
+				)
+			);
+			foreach ( $ids as $id ) {
+				if ( in_array( (int) $id, $skip, true ) || '1' === (string) get_post_meta( $id, '_yoast_wpseo_meta-robots-noindex', true ) ) {
+					continue;
+				}
+				$urls[] = get_permalink( $id );
+			}
+		}
+		$urls = array_filter(
+			$urls,
+			function ( $u ) {
+				return is_string( $u ) && '' !== $u;
+			}
+		);
+		return array_slice( array_values( array_unique( $urls ) ), 0, $limit );
+	}
+
+	/**
+	 * Queue every URL.
+	 */
+	public static function queue_all() {
+		if ( OnWebs_Cache_Config::get( 'preload' ) ) {
+			self::queue( self::all_urls(), false );
+		}
+	}
+
+	/**
+	 * Add URLs to the queue.
+	 *
+	 * @param string[] $urls  URLs.
+	 * @param bool     $front Put them first and run soon.
+	 */
+	public static function queue( array $urls, $front = false ) {
+		if ( ! OnWebs_Cache_Config::get( 'preload' ) || ! $urls ) {
+			return;
+		}
+		$queue = get_option( self::QUEUE, array() );
+		$queue = is_array( $queue ) ? $queue : array();
+		$queue = $front ? array_merge( $urls, $queue ) : array_merge( $queue, $urls );
+		$queue = array_slice( array_values( array_unique( $queue ) ), 0, 5000 );
+		update_option( self::QUEUE, $queue, false );
+		// The every-minute event picks them up; no extra event needed.
+	}
+
+	/**
+	 * Remaining queue length.
+	 *
+	 * @return int
+	 */
+	public static function pending() {
+		$queue = get_option( self::QUEUE, array() );
+		return is_array( $queue ) ? count( $queue ) : 0;
+	}
+
+	/**
+	 * Visit the next batch of URLs.
+	 *
+	 * @param int $budget Seconds to spend.
+	 * @return int Pages warmed.
+	 */
+	public static function run( $budget = 25 ) {
+		if ( ! OnWebs_Cache_Config::get( 'preload' ) || ! OnWebs_Cache_Config::get( 'enabled' ) || get_transient( self::LOCK ) ) {
+			return 0;
+		}
+		set_transient( self::LOCK, 1, 120 );
+		$start  = microtime( true );
+		$max    = (int) OnWebs_Cache_Config::get( 'preload_per_run' );
+		$warmed = 0;
+		$done   = 0;
+		while ( $done < $max && ( microtime( true ) - $start ) < $budget ) {
+			$queue = get_option( self::QUEUE, array() );
+			if ( ! is_array( $queue ) || ! $queue ) {
+				break;
+			}
+			$url = array_shift( $queue );
+			update_option( self::QUEUE, $queue, false );
+			++$done;
+			if ( ! is_string( $url ) || OnWebs_Cache_Storage::has( $url ) ) {
+				continue;
+			}
+			$res = wp_remote_get(
+				$url,
+				array(
+					'timeout'     => 30,
+					'redirection' => 0,
+					'sslverify'   => false,
+					'user-agent'  => self::USER_AGENT,
+					'headers'     => array( 'Accept' => 'text/html' ),
+					'cookies'     => array(),
+				)
+			);
+			if ( ! is_wp_error( $res ) && 200 === wp_remote_retrieve_response_code( $res ) ) {
+				++$warmed;
+			}
+			usleep( 200000 ); // Be gentle with shared hosting.
+		}
+		delete_transient( self::LOCK );
+		update_option(
+			'onwebs_cache_preload_last',
+			array(
+				'time'   => time(),
+				'warmed' => $warmed,
+				'left'   => self::pending(),
+			),
+			false
+		);
+		return $warmed;
+	}
+
+	/**
+	 * Hourly: delete old pages and queue them again.
+	 */
+	public static function expire() {
+		$urls = OnWebs_Cache_Storage::expire( (int) OnWebs_Cache_Config::get( 'ttl_hours' ) * HOUR_IN_SECONDS );
+		if ( $urls ) {
+			self::queue( $urls, false );
+		}
+	}
+}

@@ -1,0 +1,269 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the OnWebs Cache package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: OnWebs Cache 1.0.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-15 14:26+0330\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=CHARSET\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: includes/class-admin.php:52 includes/class-admin.php:243
+msgid "OnWebs Cache"
+msgstr ""
+
+#: includes/class-admin.php:62
+msgid "Settings"
+msgstr ""
+
+#: includes/class-admin.php:78
+msgid "Cache"
+msgstr ""
+
+#: includes/class-admin.php:86 includes/class-admin.php:280
+msgid "Purge all pages"
+msgstr ""
+
+#: includes/class-admin.php:97
+msgid "Purge this page"
+msgstr ""
+
+#: includes/class-admin.php:106 includes/class-admin.php:281
+msgid "Preload all pages"
+msgstr ""
+
+#: includes/class-admin.php:119
+msgid "You are not allowed to do this."
+msgstr ""
+
+#: includes/class-admin.php:165
+msgid "All cached pages were deleted. They will be rebuilt in the background."
+msgstr ""
+
+#: includes/class-admin.php:166
+msgid "The cached copy of this page was deleted."
+msgstr ""
+
+#: includes/class-admin.php:167
+msgid "Every page was queued for preloading."
+msgstr ""
+
+#: includes/class-admin.php:168
+msgid "Settings saved. The cache was purged and is being rebuilt."
+msgstr ""
+
+#: includes/class-admin.php:174
+msgid ""
+"The .htaccess rules are missing or outdated, so cached pages are not being "
+"served."
+msgstr ""
+
+#: includes/class-admin.php:174
+msgid "Open settings and save to fix it."
+msgstr ""
+
+#: includes/class-admin.php:178
+#, php-format
+msgid "Another page-cache plugin is active (%s). Run only one page cache."
+msgstr ""
+
+#: includes/class-admin.php:196
+msgid "Enabled"
+msgstr ""
+
+#: includes/class-admin.php:246
+msgid "Status"
+msgstr ""
+
+#: includes/class-admin.php:251
+#, php-format
+msgid "Cached pages: %1$s (%2$s)"
+msgstr ""
+
+#: includes/class-admin.php:260
+#, php-format
+msgid "Waiting to preload: %s"
+msgstr ""
+
+#: includes/class-admin.php:265
+msgid ".htaccess rules:"
+msgstr ""
+
+#: includes/class-admin.php:266
+msgid "OK"
+msgstr ""
+
+#: includes/class-admin.php:266
+msgid "missing"
+msgstr ""
+
+#: includes/class-admin.php:272
+#, php-format
+msgid "Last preload run: %1$s ago, %2$d pages warmed"
+msgstr ""
+
+#: includes/class-admin.php:290 includes/class-admin.php:293
+msgid "Page cache"
+msgstr ""
+
+#: includes/class-admin.php:293
+msgid ""
+"Anonymous visitors get a static HTML copy served directly by the web server."
+msgstr ""
+
+#: includes/class-admin.php:294
+msgid "Lifetime (hours)"
+msgstr ""
+
+#: includes/class-admin.php:294
+msgid ""
+"Older pages are deleted and rebuilt. Keep it under 12 so form security "
+"tokens stay valid."
+msgstr ""
+
+#: includes/class-admin.php:295
+msgid "Home page"
+msgstr ""
+
+#: includes/class-admin.php:296
+msgid "Posts, pages and products"
+msgstr ""
+
+#: includes/class-admin.php:297
+msgid "Categories, shop and archives"
+msgstr ""
+
+#: includes/class-admin.php:298
+msgid "Never cache paths"
+msgstr ""
+
+#: includes/class-admin.php:298
+msgid ""
+"One URL path prefix per line, e.g. /landing/. Cart, checkout, account, "
+"search and logged-in users are always excluded."
+msgstr ""
+
+#: includes/class-admin.php:299
+msgid "Bypass cookies"
+msgstr ""
+
+#: includes/class-admin.php:299
+msgid ""
+"Visitors carrying one of these cookies (part of the name is enough) always "
+"get a fresh page."
+msgstr ""
+
+#: includes/class-admin.php:300
+msgid "Ignored query parameters"
+msgstr ""
+
+#: includes/class-admin.php:300
+msgid ""
+"Tracking parameters that do not change the page; such requests are still "
+"served from cache."
+msgstr ""
+
+#: includes/class-admin.php:301
+msgid "Browser caching and compression"
+msgstr ""
+
+#: includes/class-admin.php:301
+msgid "Long expiry headers for images, fonts, CSS and JS; gzip for text."
+msgstr ""
+
+#: includes/class-admin.php:305 includes/class-admin.php:308
+msgid "Preload"
+msgstr ""
+
+#: includes/class-admin.php:308
+msgid ""
+"Visit every product, page, post and category in the background so visitors "
+"never wait for a page to be built."
+msgstr ""
+
+#: includes/class-admin.php:309
+msgid "Rebuild after purge"
+msgstr ""
+
+#: includes/class-admin.php:309
+msgid "Re-warm pages right after they are purged by an edit, order or comment."
+msgstr ""
+
+#: includes/class-admin.php:310
+msgid "Pages per minute"
+msgstr ""
+
+#: includes/class-admin.php:310
+msgid "Lower it on small hosting plans."
+msgstr ""
+
+#: includes/class-admin.php:314
+msgid "Front-end optimisation"
+msgstr ""
+
+#: includes/class-admin.php:317
+msgid "Defer JavaScript"
+msgstr ""
+
+#: includes/class-admin.php:317
+msgid ""
+"Uses the WordPress script-loading API, which only defers scripts where it is "
+"safe."
+msgstr ""
+
+#: includes/class-admin.php:318
+msgid "Do not defer (script handles)"
+msgstr ""
+
+#: includes/class-admin.php:319
+msgid "Lazy-load images and iframes"
+msgstr ""
+
+#: includes/class-admin.php:320
+msgid "Skip first images"
+msgstr ""
+
+#: includes/class-admin.php:320
+msgid "Images at the top of the page load immediately."
+msgstr ""
+
+#: includes/class-admin.php:321
+msgid "Smart cart fragments"
+msgstr ""
+
+#: includes/class-admin.php:321
+msgid "Skip the WooCommerce cart refresh request while the cart is empty."
+msgstr ""
+
+#: includes/class-admin.php:322
+msgid "Disable emoji script"
+msgstr ""
+
+#: includes/class-admin.php:323
+msgid "Limit Heartbeat"
+msgstr ""
+
+#: includes/class-admin.php:323
+msgid "Off for visitors, every 60 seconds in the dashboard."
+msgstr ""
+
+#: includes/class-admin.php:324
+msgid "Remove jQuery Migrate"
+msgstr ""
+
+#: includes/class-admin.php:324
+msgid "Only if no plugin needs old jQuery APIs (check the browser console)."
+msgstr ""
+
+#: includes/class-admin.php:325
+msgid "Minify HTML"
+msgstr ""
