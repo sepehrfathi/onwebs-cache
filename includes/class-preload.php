@@ -206,6 +206,9 @@ final class OnWebs_Cache_Preload {
 		if ( ! OnWebs_Cache_Config::get( 'preload' ) || ! OnWebs_Cache_Config::get( 'enabled' ) || get_transient( self::LOCK ) ) {
 			return 0;
 		}
+		if ( self::server_busy() ) {
+			return 0; // Shoppers first; try again next minute.
+		}
 		set_transient( self::LOCK, 1, 120 );
 		$start  = microtime( true );
 		$max    = (int) OnWebs_Cache_Config::get( 'preload_per_run' );
@@ -255,6 +258,34 @@ final class OnWebs_Cache_Preload {
 			false
 		);
 		return $warmed;
+	}
+
+	/**
+	 * Whether the server is too busy to warm pages right now.
+	 *
+	 * Uses the 1-minute load average against the CPU count (shared hosting
+	 * reports the whole machine). Filter: onwebs_cache_preload_max_load.
+	 *
+	 * @return bool
+	 */
+	public static function server_busy() {
+		if ( ! function_exists( 'sys_getloadavg' ) ) {
+			return false;
+		}
+		$load = sys_getloadavg();
+		if ( ! is_array( $load ) || ! isset( $load[0] ) ) {
+			return false;
+		}
+		static $cpus = null;
+		if ( null === $cpus ) {
+			$cpus = 1;
+			$info = @file_get_contents( '/proc/cpuinfo' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+			if ( $info ) {
+				$cpus = max( 1, substr_count( $info, 'processor' ) );
+			}
+		}
+		$max = (float) apply_filters( 'onwebs_cache_preload_max_load', $cpus * 0.4 );
+		return (float) $load[0] > $max;
 	}
 
 	/**
