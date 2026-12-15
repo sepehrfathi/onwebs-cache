@@ -45,6 +45,7 @@ final class OnWebs_Cache {
 	 */
 	public static function boot() {
 		add_action( 'init', array( __CLASS__, 'load_textdomain' ) );
+		add_action( 'init', array( 'OnWebs_Cache_Preload', 'mark_activity' ), 0 );
 
 		OnWebs_Cache_Cache::init();
 		OnWebs_Cache_Purge::init();

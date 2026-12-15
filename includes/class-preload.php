@@ -202,6 +202,48 @@ final class OnWebs_Cache_Preload {
 	 * @param int $budget Seconds to spend.
 	 * @return int Pages warmed.
 	 */
+	/**
+	 * Remember that a real visitor is using the site right now.
+	 *
+	 * A cheap file touch (at most every few seconds). On CPU-limited hosting the
+	 * preloader shares one CPU quota with shoppers, so it waits until they are idle.
+	 */
+	public static function mark_activity() {
+		if ( ( defined( 'DOING_CRON' ) && DOING_CRON ) || ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+			return;
+		}
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		$agent = isset( $_SERVER['HTTP_USER_AGENT'] ) ? (string) $_SERVER['HTTP_USER_AGENT'] : '';
+		if ( 0 === strpos( $agent, 'OnWebsCache-Preload' ) ) {
+			return;
+		}
+		$file = self::activity_file();
+		$last = @filemtime( $file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		if ( ! $last || time() - $last >= 3 ) {
+			@touch( $file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		}
+	}
+
+	/**
+	 * Path of the activity marker.
+	 *
+	 * @return string
+	 */
+	public static function activity_file() {
+		return ONWEBS_CACHE_DIR . '/.activity';
+	}
+
+	/**
+	 * Whether a real visitor made a dynamic request in the last few seconds.
+	 *
+	 * @return bool
+	 */
+	public static function visitors_active() {
+		clearstatcache( true, self::activity_file() );
+		$last = @filemtime( self::activity_file() ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		return $last && ( time() - $last ) < (int) apply_filters( 'onwebs_cache_preload_idle_seconds', 20 );
+	}
+
 	public static function run( $budget = 25 ) {
 		if ( ! OnWebs_Cache_Config::get( 'preload' ) || ! OnWebs_Cache_Config::get( 'enabled' ) || get_transient( self::LOCK ) ) {
 			return 0;
@@ -216,6 +258,9 @@ final class OnWebs_Cache_Preload {
 		$warmed = 0;
 		$done   = 0;
 		while ( $done < $max && ( microtime( true ) - $start ) < $budget ) {
+			if ( self::visitors_active() ) {
+				break; // Shoppers first: continue once the site is idle.
+			}
 			$queue = get_option( self::QUEUE, array() );
 			if ( ! is_array( $queue ) || ! $queue ) {
 				break;
