@@ -222,6 +222,7 @@ final class OnWebs_Cache_Preload {
 			if ( ! is_string( $url ) || OnWebs_Cache_Storage::has( $url ) ) {
 				continue;
 			}
+			$t0  = microtime( true );
 			$res = wp_remote_get(
 				$url,
 				array(
@@ -236,7 +237,12 @@ final class OnWebs_Cache_Preload {
 			if ( ! is_wp_error( $res ) && 200 === wp_remote_retrieve_response_code( $res ) ) {
 				++$warmed;
 			}
-			usleep( 200000 ); // Be gentle with shared hosting.
+			// Real visitors come first. On CPU-limited hosting (CloudLinux LVE and
+			// similar) a slow page means the account is busy: stop and retry next minute.
+			if ( microtime( true ) - $t0 > (float) apply_filters( 'onwebs_cache_preload_busy_seconds', 4 ) ) {
+				break;
+			}
+			usleep( 800000 );
 		}
 		delete_transient( self::LOCK );
 		update_option(

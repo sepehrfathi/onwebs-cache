@@ -41,7 +41,7 @@ final class OnWebs_Cache_Config {
 			// URL paths (prefixes, decoded) that are never cached.
 			'exclude_paths'     => '',
 			'preload'           => 1,
-			'preload_per_run'   => 15,
+			'preload_per_run'   => 6,
 			'preload_on_purge'  => 1,
 			// Front-end.
 			'defer_js'          => 1,
