@@ -41,7 +41,13 @@ final class OnWebs_Cache_Cache {
 	 * Hooks.
 	 */
 	public static function init() {
-		add_action( 'template_redirect', array( __CLASS__, 'start' ), PHP_INT_MAX );
+		/*
+		 * Start early so this buffer is the OUTERMOST one: PHP runs nested buffer callbacks inner-first, so a theme or
+		 * plugin that post-processes the page with its own ob_start() (image srcset, CSS/JS bundles, defer…) has
+		 * already done its work when finish() stores the copy. Started last, the cache stored the raw page and every
+		 * visitor got the unprocessed HTML. Redirects and DONOTCACHEPAGE set later are still honoured in finish().
+		 */
+		add_action( 'template_redirect', array( __CLASS__, 'start' ), (int) apply_filters( 'onwebs_cache_buffer_priority', -9999 ) );
 	}
 
 	/**
