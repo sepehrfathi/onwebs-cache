@@ -127,7 +127,12 @@ final class OnWebs_Cache_Optimize {
 	 * their own fragments, so the script is only needed once the cart has items.
 	 */
 	public static function cart_fragments() {
-		if ( ! self::is_frontend() || ! function_exists( 'WC' ) || ! wp_script_is( 'wc-cart-fragments', 'enqueued' ) ) {
+		// Cart visitors are served cached pages built without a cart: those pages must keep the
+		// fragments script, or the mini-cart would look empty for them.
+		if ( OnWebs_Cache_Config::get( 'cache_cart_visitors' ) ) {
+			return;
+		}
+		if ( ! self::is_frontend()|| ! function_exists( 'WC' ) || ! wp_script_is( 'wc-cart-fragments', 'enqueued' ) ) {
 			return;
 		}
 		if ( is_cart() || is_checkout() ) {

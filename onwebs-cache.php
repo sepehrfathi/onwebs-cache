@@ -2,11 +2,11 @@
 /**
  * Plugin Name:       OnWebs Cache
  * Plugin URI:        https://github.com/sepehrfathi/onwebs-cache
- * Description:       Fast static page cache for WordPress and WooCommerce. Pages are written to disk as plain HTML and served by the web server through .htaccess rewrite rules (no PHP, no database). Smart purging, automatic preloading, safe front-end optimizations and WP-CLI commands.
- * Version:           1.0.0
+ * Description:       Fast static page cache for WordPress and WooCommerce. Pages are written to disk as plain HTML (plus precompressed .gz) and served by the web server through .htaccess rules or an nginx snippet (no PHP, no database). Stale-while-rebuild, smart WooCommerce purging, prioritised preloading and WP-CLI commands.
+ * Version:           1.1.0
  * Requires at least: 6.3
  * Requires PHP:      7.4
- * Author:            OnWebs
+ * Author:            ویرا وب آریا (OnWebs)
  * Author URI:        https://onwebs.ir
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -18,7 +18,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'ONWEBS_CACHE_VERSION', '1.0.0' );
+define( 'ONWEBS_CACHE_VERSION', '1.1.0' );
 define( 'ONWEBS_CACHE_FILE', __FILE__ );
 define( 'ONWEBS_CACHE_PATH', plugin_dir_path( __FILE__ ) );
 define( 'ONWEBS_CACHE_URL', plugin_dir_url( __FILE__ ) );
@@ -27,12 +27,19 @@ if ( ! defined( 'ONWEBS_CACHE_DIR' ) ) {
 }
 
 require_once ONWEBS_CACHE_PATH . 'includes/class-config.php';
+require_once ONWEBS_CACHE_PATH . 'includes/class-rules.php';
 require_once ONWEBS_CACHE_PATH . 'includes/class-storage.php';
+require_once ONWEBS_CACHE_PATH . 'includes/class-queue.php';
+require_once ONWEBS_CACHE_PATH . 'includes/class-stale.php';
+require_once ONWEBS_CACHE_PATH . 'includes/class-rebuild.php';
+require_once ONWEBS_CACHE_PATH . 'includes/class-sitemap.php';
 require_once ONWEBS_CACHE_PATH . 'includes/class-htaccess.php';
+require_once ONWEBS_CACHE_PATH . 'includes/class-nginx.php';
 require_once ONWEBS_CACHE_PATH . 'includes/class-cache.php';
 require_once ONWEBS_CACHE_PATH . 'includes/class-purge.php';
 require_once ONWEBS_CACHE_PATH . 'includes/class-preload.php';
 require_once ONWEBS_CACHE_PATH . 'includes/class-optimize.php';
+require_once ONWEBS_CACHE_PATH . 'includes/class-migrate.php';
 require_once ONWEBS_CACHE_PATH . 'includes/class-admin.php';
 
 /**
@@ -45,10 +52,11 @@ final class OnWebs_Cache {
 	 */
 	public static function boot() {
 		add_action( 'init', array( __CLASS__, 'load_textdomain' ) );
-		add_action( 'init', array( 'OnWebs_Cache_Preload', 'mark_activity' ), 0 );
 
+		OnWebs_Cache_Migrate::init();
 		OnWebs_Cache_Cache::init();
 		OnWebs_Cache_Purge::init();
+		OnWebs_Cache_Stale::init();
 		OnWebs_Cache_Preload::init();
 		OnWebs_Cache_Optimize::init();
 		OnWebs_Cache_Admin::init();
@@ -70,6 +78,9 @@ final class OnWebs_Cache {
 	 * Activation: write rules, prepare the cache folder, start a full preload.
 	 */
 	public static function activate() {
+		OnWebs_Cache_Rebuild::secret();
+		update_option( OnWebs_Cache_Migrate::VERSION_OPTION, ONWEBS_CACHE_VERSION, true );
+		OnWebs_Cache_Queue::legacy_import();
 		OnWebs_Cache_Storage::ensure_dir();
 		OnWebs_Cache_Htaccess::write();
 		OnWebs_Cache_Preload::schedule_events();
